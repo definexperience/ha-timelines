@@ -1,0 +1,90 @@
+/** Timeline data as stored by the integration (times in ms on the 100 ms grid). */
+
+export type ActionConfig = Record<string, unknown>;
+export type TriggerConfig = Record<string, unknown>;
+
+export interface Cue {
+  id: string;
+  name: string;
+  start_ms: number;
+  duration_ms?: number;
+  action: ActionConfig | ActionConfig[];
+  end_action?: ActionConfig | ActionConfig[];
+  enabled: boolean;
+}
+
+export interface Lane {
+  id: string;
+  name: string;
+  muted: boolean;
+  cues: Cue[];
+}
+
+export interface Gate {
+  id: string;
+  name: string;
+  at_ms: number;
+  triggers: TriggerConfig[];
+  timeout_ms?: number;
+  on_timeout: "continue" | "stop";
+}
+
+export interface Settings {
+  loop: { enabled: boolean; count: number | null };
+  reset: { mode: "lane" | "restore"; actions: ActionConfig[] };
+  game_clock_ms: number | null;
+  on_restart: "stopped" | "resume" | "paused";
+}
+
+export interface Timeline {
+  id: string;
+  name: string;
+  duration_ms: number;
+  lanes: Lane[];
+  gates: Gate[];
+  settings: Settings;
+}
+
+export const GRID_MS = 100;
+
+export const toList = <T>(v: T | T[] | undefined | null): T[] => (v == null ? [] : Array.isArray(v) ? v : [v]);
+
+export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Round to the snap step, never finer than the 100 ms grid. */
+export const snapMs = (ms: number, stepMs: number) => {
+  const step = Math.max(GRID_MS, stepMs);
+  return Math.round(ms / step) * step;
+};
+
+export const newId = (prefix: string, taken: Iterable<string>) => {
+  const used = new Set(taken);
+  let i = 1;
+  while (used.has(`${prefix}_${i}`)) i++;
+  return `${prefix}_${i}`;
+};
+
+export const allIds = (t: Timeline): string[] => [
+  ...t.lanes.map((l) => l.id),
+  ...t.lanes.flatMap((l) => l.cues.map((c) => c.id)),
+  ...t.gates.map((g) => g.id),
+];
+
+export const fmt = (ms: number, tenths = true) => {
+  const s = Math.max(0, ms) / 1000;
+  const m = Math.floor(s / 60);
+  const rest = s - m * 60;
+  return `${m}:${tenths ? rest.toFixed(1).padStart(4, "0") : String(Math.floor(rest)).padStart(2, "0")}`;
+};
+
+/** A short line describing a cue's first action, for the cue block. */
+export const describeAction = (a: ActionConfig | ActionConfig[] | undefined): string => {
+  const first = toList(a)[0];
+  if (!first) return "No action yet";
+  const service = (first.action ?? first.service) as string | undefined;
+  const target = (first.target as Record<string, unknown> | undefined)?.entity_id ?? first.entity_id;
+  if (service) return target ? `${service} → ${toList(target as string | string[]).join(", ")}` : service;
+  if (first.event) return `event ${first.event}`;
+  if (first.delay) return "delay";
+  return Object.keys(first)[0] ?? "action";
+};

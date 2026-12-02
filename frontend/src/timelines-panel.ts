@@ -2,6 +2,8 @@ import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { dump, load } from "js-yaml";
 import { exampleYaml } from "./example";
+import "./timeline-editor";
+import type { TimelineEditor } from "./timeline-editor";
 import type { HassEntity, HomeAssistant, RunLogEntry, TimelineSummary } from "./types";
 
 /**
@@ -13,6 +15,8 @@ import type { HassEntity, HomeAssistant, RunLogEntry, TimelineSummary } from "./
 export class TimelinesPanel extends LitElement {
   @property({ attribute: false }) hass?: HomeAssistant;
   @property({ type: Boolean }) narrow = false;
+  /** Set by HA: the part of the URL after /timelines. */
+  @property({ attribute: false }) route?: { prefix: string; path: string };
 
   @state() private _timelines: TimelineSummary[] = [];
   @state() private _loading = true;
@@ -49,6 +53,25 @@ export class TimelinesPanel extends LitElement {
       this._loaded = true;
       void this._refresh();
     }
+  }
+
+  // --------------------------------------------------------------- routing
+
+  private get _editingId(): string | null {
+    const m = this.route?.path?.match(/^\/edit\/([^/]+)/);
+    return m ? decodeURIComponent(m[1]) : null;
+  }
+
+  private _navigate(path: string) {
+    history.pushState(null, "", `${this.route?.prefix ?? "/timelines"}${path}`);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+
+  private _closeEditor() {
+    const editor = this.shadowRoot?.querySelector("timeline-editor") as TimelineEditor | null;
+    if (editor && !editor.canLeave()) return;
+    this._navigate("");
+    void this._refresh();
   }
 
   // ------------------------------------------------------------------ data
@@ -119,9 +142,10 @@ export class TimelinesPanel extends LitElement {
     const name = this._newName.trim();
     if (!name || !this.hass) return;
     try {
-      await this.hass.callWS({ type: "timelines/create", name });
+      const created = await this.hass.callWS<{ id: string }>({ type: "timelines/create", name });
       this._newName = "";
       await this._refresh();
+      this._navigate(`/edit/${encodeURIComponent(created.id)}`); // straight into the editor
     } catch (err) {
       this._error = `Could not create timeline: ${this._msg(err)}`;
     }
@@ -182,6 +206,19 @@ export class TimelinesPanel extends LitElement {
   // ---------------------------------------------------------------- render
 
   protected render() {
+    const editing = this._editingId;
+    if (editing) {
+      return html`<div class="toolbar">
+          <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
+          <div class="title">Timelines</div>
+        </div>
+        <timeline-editor
+          .hass=${this.hass}
+          .narrow=${this.narrow}
+          .timelineId=${editing}
+          @close=${this._closeEditor}
+        ></timeline-editor>`;
+    }
     return html`
       <div class="toolbar">
         <ha-menu-button .hass=${this.hass} .narrow=${this.narrow}></ha-menu-button>
@@ -208,7 +245,7 @@ export class TimelinesPanel extends LitElement {
             ? html`<p class="muted">No timelines yet. Create one above.</p>`
             : html`<div class="list">${this._timelines.map((t) => this._renderTimeline(t))}</div>`}
         <p class="muted note">
-          Build a timeline with “Edit YAML” for now; the visual lane editor replaces it in the next milestone.
+          Open a timeline with “Edit” to build it on the timeline; “YAML” edits the same timeline as text.
         </p>
       </div>
       ${this._editId ? this._renderEditor() : nothing}
@@ -264,7 +301,8 @@ export class TimelinesPanel extends LitElement {
             ? html`<button class="go" @click=${() => this._service("timelines", "release_gate", t)}>Go</button>`
             : nothing}
           <span class="grow"></span>
-          <button class="secondary" @click=${() => this._openEditor(t)}>Edit YAML</button>
+          <button @click=${() => this._navigate(`/edit/${encodeURIComponent(t.id)}`)}>Edit</button>
+          <button class="secondary" @click=${() => this._openEditor(t)}>YAML</button>
           <button
             class="secondary"
             aria-expanded=${logOpen}

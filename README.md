@@ -2,7 +2,7 @@
 
 Build small shows inside Home Assistant: place actions on a visual timeline, wait for triggers, loop, and watch the playhead move. Made first for escape rooms and game cues.
 
-> **Status: early development (M2 + basic M3).** Timelines play: cues run Home Assistant actions on time, gates wait for triggers, loop, reset and game clock work, and each timeline is a `media_player` entity. Build a timeline with **Edit YAML** on the Timelines page for now; the visual lane editor comes next.
+> **Status: early development (M4).** Build timelines visually: lanes, cues and gates you drag on a time ruler, with Home Assistant's own action and trigger editors in the inspector. Playback, gates, loop, reset and the game clock work, and each timeline is a `media_player` entity. Still to come: the dashboard card, seeking and the HA-restart option.
 
 ## What's planned for v0.1
 
@@ -47,6 +47,9 @@ custom_components/timelines/   the integration
   media_player.py  the timeline entities and the reset / release_gate / set_loop services
   websocket.py   timelines/list, get, create, save, delete, run_log
 frontend/src/    the sidebar panel source
+  timelines-panel.ts   list of timelines, routing, YAML editor
+  timeline-editor.ts   the visual editor (lanes, cues, gates, inspector)
+  tl-config-editor.ts  HA's action/trigger editors with a YAML fallback
 tests/           pytest-homeassistant-custom-component tests
 ```
 

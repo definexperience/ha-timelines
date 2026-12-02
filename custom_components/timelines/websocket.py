@@ -7,7 +7,10 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.script import Script, async_validate_actions_config
 
 from .const import DOMAIN
 from .manager import TimelineManager
@@ -25,7 +28,7 @@ def _manager(hass: HomeAssistant) -> TimelineManager:
 @callback
 def async_register(hass: HomeAssistant) -> None:
     """Register the WebSocket commands (safe to call more than once)."""
-    for handler in (ws_list, ws_get, ws_create, ws_save, ws_delete, ws_run_log):
+    for handler in (ws_list, ws_get, ws_create, ws_save, ws_delete, ws_run_log, ws_test_actions):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -123,3 +126,26 @@ def ws_run_log(
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Timeline not found")
         return
     connection.send_result(msg["id"], list(player.run_log)[: msg["limit"]])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): "timelines/test_actions", vol.Required("actions"): vol.Any(dict, list)}
+)
+@websocket_api.async_response
+async def ws_test_actions(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Run a cue's actions once, right now (the editor's Test button)."""
+    try:
+        sequence = await async_validate_actions_config(hass, cv.SCRIPT_SCHEMA(msg["actions"]))
+    except (vol.Invalid, HomeAssistantError) as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    script = Script(hass, sequence, "Timelines test", DOMAIN, script_mode="parallel")
+    try:
+        await script.async_run(context=connection.context(msg))
+    except Exception as err:  # noqa: BLE001 - report to the editor
+        connection.send_error(msg["id"], websocket_api.ERR_UNKNOWN_ERROR, str(err))
+        return
+    connection.send_result(msg["id"])

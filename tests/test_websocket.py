@@ -100,3 +100,17 @@ async def test_non_admin_cannot_save(
     response = await client.receive_json()
     assert not response["success"]
     assert response["error"]["code"] == "unauthorized"
+
+
+async def test_test_actions(hass: HomeAssistant, setup_integration, hass_ws_client) -> None:
+    from pytest_homeassistant_custom_component.common import async_capture_events
+
+    events = async_capture_events(hass, "tested")
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "timelines/test_actions", "actions": {"event": "tested"}})
+    assert (await client.receive_json())["success"]
+    await hass.async_block_till_done()
+    assert len(events) == 1
+
+    await client.send_json_auto_id({"type": "timelines/test_actions", "actions": {"nonsense": 1}})
+    assert not (await client.receive_json())["success"]
