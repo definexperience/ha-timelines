@@ -109,8 +109,15 @@ class TimelinePlayer:
         return self.timeline["id"]
 
     @property
+    def _active(self) -> dict[str, Any]:
+        """The version being played; the latest saved version when idle."""
+        if self.state != STATE_IDLE and self._compiled_for is not None:
+            return self._compiled_for
+        return self.timeline
+
+    @property
     def duration_ms(self) -> int:
-        return self.timeline["duration_ms"]
+        return self._active["duration_ms"]
 
     @property
     def loop_enabled(self) -> bool:
@@ -173,8 +180,9 @@ class TimelinePlayer:
 
     @callback
     def async_set_timeline(self, timeline: dict[str, Any]) -> None:
-        """Take a new version of the timeline; used from the next play."""
+        """Take a new version of the timeline; a running show keeps its version until next play."""
         self.timeline = timeline
+        self._notify()
 
     async def _async_script(self, actions: Any, name: str) -> Script | None:
         if not actions:

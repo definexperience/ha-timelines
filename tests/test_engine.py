@@ -300,3 +300,24 @@ async def test_waiting_shows_paused_and_play_releases(hass: HomeAssistant, setup
     assert state.state == "paused"
     assert state.attributes["timeline_state"] == "playing"
     assert state.attributes["waiting_for"] == "Second"
+
+
+async def test_saved_changes_show_on_the_entity(hass: HomeAssistant, setup_integration) -> None:
+    await _make(hass, duration_ms=60_000)
+    assert hass.states.get(ENTITY).attributes["media_duration"] == 60
+    await _make(hass, name="Shorter show", duration_ms=30_000)
+    await hass.async_block_till_done()
+    state = hass.states.get(ENTITY)
+    assert state.attributes["media_duration"] == 30
+    assert state.attributes["friendly_name"] == "Timeline Shorter show"
+
+
+async def test_running_show_keeps_its_version(hass: HomeAssistant, setup_integration) -> None:
+    finished = async_capture_events(hass, EVENT_FINISHED)
+    await _make(hass, duration_ms=300)
+    await _call(hass, "media_player", "media_play")
+    await _make(hass, duration_ms=60_000)  # saved while playing
+    assert hass.states.get(ENTITY).attributes["media_duration"] == 0.3
+    await _wait_for(lambda: finished)
+    await hass.async_block_till_done()
+    assert hass.states.get(ENTITY).attributes["media_duration"] == 60
