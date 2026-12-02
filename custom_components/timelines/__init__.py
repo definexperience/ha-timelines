@@ -7,6 +7,7 @@ from pathlib import Path
 from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from . import websocket
@@ -20,9 +21,11 @@ from .const import (
     STATIC_URL,
     VERSION,
 )
+from .manager import TimelineManager
 from .store import TimelineStore
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
+PLATFORMS = [Platform.MEDIA_PLAYER]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -30,7 +33,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     store = TimelineStore(hass)
     await store.async_load()
     domain_data = hass.data.setdefault(DOMAIN, {})
+    manager = TimelineManager(hass, store)
+    await manager.async_setup()
     domain_data["store"] = store
+    domain_data["manager"] = manager
 
     if not domain_data.get("ws_registered"):
         websocket.async_register(hass)
@@ -52,11 +58,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         require_admin=True,
         config={},
     )
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload Timelines: remove the panel, keep the stored timelines."""
+    """Unload Timelines: stop every show, remove the panel, keep the stored timelines."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    manager: TimelineManager = hass.data[DOMAIN].pop("manager")
+    await manager.async_shutdown()
     frontend.async_remove_panel(hass, PANEL_URL_PATH)
     hass.data[DOMAIN].pop("store", None)
     return True

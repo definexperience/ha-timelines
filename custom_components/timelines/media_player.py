@@ -1,0 +1,173 @@
+"""One media_player entity per timeline."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.components.media_player import (
+    MediaPlayerEntity,
+    MediaPlayerEntityFeature,
+    MediaPlayerState,
+    RepeatMode,
+)
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_platform
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN
+from .engine import STATE_PAUSED, STATE_PLAYING, TimelineCompileError, TimelinePlayer
+from .manager import SIGNAL_TIMELINE_ADDED, SIGNAL_TIMELINE_REMOVED, TimelineManager
+
+SERVICE_RESET = "reset"
+SERVICE_RELEASE_GATE = "release_gate"
+SERVICE_SET_LOOP = "set_loop"
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add an entity for every timeline, now and when one is created."""
+    manager: TimelineManager = hass.data[DOMAIN]["manager"]
+    async_add_entities(TimelineEntity(p) for p in manager.players.values())
+
+    @callback
+    def added(player: TimelinePlayer) -> None:
+        async_add_entities([TimelineEntity(player)])
+
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_TIMELINE_ADDED, added))
+
+    platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(SERVICE_RESET, None, "async_reset")
+    platform.async_register_entity_service(SERVICE_RELEASE_GATE, None, "async_release_gate")
+    platform.async_register_entity_service(
+        SERVICE_SET_LOOP,
+        {
+            vol.Required("enabled"): cv.boolean,
+            vol.Optional("count"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=1))),
+        },
+        "async_set_loop",
+    )
+
+
+class TimelineEntity(MediaPlayerEntity):
+    """A timeline you can play, pause, stop and loop like media."""
+
+    _attr_should_poll = False
+    _attr_icon = "mdi:timeline-clock-outline"
+    _attr_supported_features = (
+        MediaPlayerEntityFeature.PLAY
+        | MediaPlayerEntityFeature.PAUSE
+        | MediaPlayerEntityFeature.STOP
+        | MediaPlayerEntityFeature.REPEAT_SET
+    )
+
+    def __init__(self, player: TimelinePlayer) -> None:
+        self._player = player
+        self._attr_unique_id = player.timeline_id
+        self.entity_id = f"media_player.timeline_{player.timeline_id}"
+        self._position_updated_at = dt_util.utcnow()
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._player.async_add_listener(self._changed))
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_TIMELINE_REMOVED.format(self._player.timeline_id), self._removed
+            )
+        )
+
+    @callback
+    def _changed(self) -> None:
+        self._position_updated_at = dt_util.utcnow()
+        self.async_write_ha_state()
+
+    async def _removed(self) -> None:
+        registry = er.async_get(self.hass)
+        if registry.async_get(self.entity_id):
+            registry.async_remove(self.entity_id)
+        else:
+            await self.async_remove(force_remove=True)
+
+    # ----------------------------------------------------------------- state
+
+    @property
+    def name(self) -> str:
+        return f"Timeline {self._player.timeline['name']}"
+
+    @property
+    def state(self) -> MediaPlayerState:
+        if self._player.state == STATE_PLAYING:
+            return MediaPlayerState.PLAYING
+        if self._player.state == STATE_PAUSED:
+            return MediaPlayerState.PAUSED
+        return MediaPlayerState.IDLE
+
+    @property
+    def media_title(self) -> str | None:
+        return self._player.current_cue or self._player.timeline["name"]
+
+    @property
+    def media_duration(self) -> float:
+        return self._player.duration_ms / 1000
+
+    @property
+    def media_position(self) -> float:
+        return self._player.position_ms / 1000
+
+    @property
+    def media_position_updated_at(self):
+        return self._position_updated_at
+
+    @property
+    def repeat(self) -> RepeatMode:
+        return RepeatMode.ALL if self._player.loop_enabled else RepeatMode.OFF
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        gate = self._player.waiting_gate
+        game = self._player.game_clock_ms
+        return {
+            "timeline_id": self._player.timeline_id,
+            "waiting": gate is not None,
+            "waiting_for": gate["name"] if gate else None,
+            "current_cue": self._player.current_cue,
+            "loop_iteration": self._player.iteration,
+            "loop_count": self._player.loop_count,
+            "game_clock_remaining": None if game is None else round(game / 1000),
+            "last_error": self._player.last_error,
+        }
+
+    # -------------------------------------------------------------- controls
+
+    async def async_media_play(self) -> None:
+        try:
+            await self._player.async_play()
+        except TimelineCompileError as err:
+            raise HomeAssistantError(f"Timeline cannot play: {err}") from err
+
+    async def async_media_pause(self) -> None:
+        await self._player.async_pause()
+
+    async def async_media_stop(self) -> None:
+        await self._player.async_stop()
+
+    async def async_set_repeat(self, repeat: RepeatMode) -> None:
+        self._player.async_set_loop(repeat != RepeatMode.OFF, None)
+
+    async def async_reset(self) -> None:
+        await self._player.async_reset()
+
+    async def async_release_gate(self) -> None:
+        if not self._player.async_release_gate("Go"):
+            raise HomeAssistantError("This timeline is not waiting at a gate")
+
+    async def async_set_loop(self, enabled: bool, count: int | None = None) -> None:
+        self._player.async_set_loop(enabled, count)

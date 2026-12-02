@@ -1,0 +1,29 @@
+reset:
+  target:
+    entity:
+      integration: timelines
+      domain: media_player
+
+release_gate:
+  target:
+    entity:
+      integration: timelines
+      domain: media_player
+
+set_loop:
+  target:
+    entity:
+      integration: timelines
+      domain: media_player
+  fields:
+    enabled:
+      required: true
+      selector:
+        boolean:
+    count:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box

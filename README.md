@@ -2,7 +2,7 @@
 
 Build small shows inside Home Assistant: place actions on a visual timeline, wait for triggers, loop, and watch the playhead move. Made first for escape rooms and game cues.
 
-> **Status: early development (milestone M1).** The integration stores timelines and adds a Timelines page to the sidebar where you can create and delete them. The timeline editor and playback come in the next milestones.
+> **Status: early development (M2 + basic M3).** Timelines play: cues run Home Assistant actions on time, gates wait for triggers, loop, reset and game clock work, and each timeline is a `media_player` entity. Build a timeline with **Edit YAML** on the Timelines page for now; the visual lane editor comes next.
 
 ## What's planned for v0.1
 
@@ -42,10 +42,27 @@ The built panel is committed, so HACS users get it without a build step. CI chec
 custom_components/timelines/   the integration
   schema.py      timeline schema (positions on a 100 ms grid)
   store.py       storage in .storage/timelines
-  websocket.py   timelines/list, get, create, save, delete
+  engine.py      playback: cues, gates, loop, reset, game clock, run log
+  manager.py     one player per timeline
+  media_player.py  the timeline entities and the reset / release_gate / set_loop services
+  websocket.py   timelines/list, get, create, save, delete, run_log
 frontend/src/    the sidebar panel source
 tests/           pytest-homeassistant-custom-component tests
 ```
+
+## Using a timeline
+
+Each timeline is `media_player.timeline_<id>`:
+
+| What | How |
+| --- | --- |
+| Play / pause / stop | `media_player.media_play`, `media_pause`, `media_stop` (a second Play while playing is ignored) |
+| Pass a gate by hand | `timelines.release_gate` |
+| Make the room ready | `timelines.reset` (runs the Reset lane, or restores the pre-show state) |
+| Loop | `timelines.set_loop` or `media_player.repeat_set` |
+
+Attributes: `waiting`, `waiting_for`, `current_cue`, `loop_iteration`, `game_clock_remaining`, `last_error`.
+Events for automations: `timelines_cue_fired`, `timelines_cue_ended`, `timelines_gate_waiting`, `timelines_gate_released`, `timelines_loop_completed`, `timelines_finished`, `timelines_stopped`, `timelines_reset`, `timelines_game_clock_expired`.
 
 ## License
 

@@ -1,0 +1,533 @@
+"""Playback engine: one player per timeline.
+
+The player walks a sorted list of events (cue starts, cue ends, gates) against
+the event loop's monotonic clock. Cue actions run through HA's script helper as
+background tasks, so a slow device never holds up the clock. Gates attach HA
+triggers and hold the playhead until one fires, the gate is released by hand,
+or its timeout runs out. The game clock is separate and keeps running while a
+gate waits.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.script import Script, async_validate_actions_config
+from homeassistant.helpers.state import async_reproduce_state
+from homeassistant.helpers.trigger import (
+    async_initialize_triggers,
+    async_validate_trigger_config,
+)
+
+from .const import DOMAIN
+
+_LOGGER = logging.getLogger(__name__)
+
+STATE_IDLE = "idle"
+STATE_PLAYING = "playing"
+STATE_PAUSED = "paused"
+
+EVENT_CUE_FIRED = "timelines_cue_fired"
+EVENT_CUE_ENDED = "timelines_cue_ended"
+EVENT_GATE_WAITING = "timelines_gate_waiting"
+EVENT_GATE_RELEASED = "timelines_gate_released"
+EVENT_LOOP_COMPLETED = "timelines_loop_completed"
+EVENT_FINISHED = "timelines_finished"
+EVENT_STOPPED = "timelines_stopped"
+EVENT_RESET = "timelines_reset"
+EVENT_GAME_CLOCK_EXPIRED = "timelines_game_clock_expired"
+
+# Events at the same moment: a cue that ends there ends first, then a gate
+# holds, then cues that start there fire (after the gate is passed).
+_ORDER_CUE_END = 0
+_ORDER_GATE = 1
+_ORDER_CUE_START = 2
+
+RUN_LOG_SIZE = 200
+
+
+class TimelineCompileError(HomeAssistantError):
+    """A timeline has an action or trigger HA cannot use."""
+
+
+@dataclass(order=True)
+class _Event:
+    at_ms: int
+    order: int
+    kind: str = field(compare=False)
+    item: dict[str, Any] = field(compare=False)
+    script: Script | None = field(compare=False, default=None)
+
+
+class TimelinePlayer:
+    """Plays one timeline."""
+
+    def __init__(self, hass: HomeAssistant, timeline: dict[str, Any]) -> None:
+        self.hass = hass
+        self.timeline = timeline
+        self.state = STATE_IDLE
+        self.waiting_gate: dict[str, Any] | None = None
+        self.current_cue: str | None = None
+        self.iteration = 1
+        self.last_error: str | None = None
+        self.run_log: deque[dict[str, Any]] = deque(maxlen=RUN_LOG_SIZE)
+
+        self._events: list[_Event] = []
+        self._scripts: list[Script] = []
+        self._reset_script: Script | None = None
+        self._entities: set[str] = set()
+        self._compiled_for: dict[str, Any] | None = None
+
+        self._index = 0
+        self._t0 = 0.0  # loop time at which position 0 would have been
+        self._paused_pos_ms = 0
+        self._runner: asyncio.Task[None] | None = None
+        self._release = asyncio.Event()
+        self._release_how = ""
+        self._context: Context | None = None
+        self._snapshot: list[State] = []
+
+        self._game_left_ms: int | None = None
+        self._game_started = 0.0
+        self._game_handle: asyncio.TimerHandle | None = None
+
+        self._listeners: list[Callable[[], None]] = []
+
+    # ------------------------------------------------------------------ info
+
+    @property
+    def timeline_id(self) -> str:
+        return self.timeline["id"]
+
+    @property
+    def duration_ms(self) -> int:
+        return self.timeline["duration_ms"]
+
+    @property
+    def loop_enabled(self) -> bool:
+        return self.timeline["settings"]["loop"]["enabled"]
+
+    @property
+    def loop_count(self) -> int | None:
+        return self.timeline["settings"]["loop"]["count"]
+
+    @property
+    def position_ms(self) -> int:
+        """Where the playhead is now."""
+        if self.state == STATE_PLAYING and self.waiting_gate is None:
+            pos = (self.hass.loop.time() - self._t0) * 1000
+            return int(min(max(pos, 0), self.duration_ms))
+        if self.waiting_gate is not None:
+            return self.waiting_gate["at_ms"]
+        return self._paused_pos_ms
+
+    @property
+    def game_clock_ms(self) -> int | None:
+        """Game time left, or None when this timeline has no game clock."""
+        if self._game_left_ms is None:
+            return None
+        left = self._game_left_ms
+        if self._game_handle is not None:
+            left -= int((self.hass.loop.time() - self._game_started) * 1000)
+        return max(left, 0)
+
+    @callback
+    def async_add_listener(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
+        """Call listener whenever the player's state changes."""
+        self._listeners.append(listener)
+
+        @callback
+        def remove() -> None:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
+        return remove
+
+    @callback
+    def _notify(self) -> None:
+        for listener in list(self._listeners):
+            listener()
+
+    @callback
+    def _log(self, kind: str, text: str, *, at_ms: int | None = None, **extra: Any) -> None:
+        entry = {"t_ms": self.position_ms if at_ms is None else at_ms, "kind": kind, "text": text}
+        entry.update({k: v for k, v in extra.items() if v is not None})
+        self.run_log.appendleft(entry)
+
+    @callback
+    def _fire_event(self, event_type: str, **data: Any) -> None:
+        self.hass.bus.async_fire(
+            event_type, {"timeline_id": self.timeline_id, **data}, context=self._context
+        )
+
+    # --------------------------------------------------------------- compile
+
+    @callback
+    def async_set_timeline(self, timeline: dict[str, Any]) -> None:
+        """Take a new version of the timeline; used from the next play."""
+        self.timeline = timeline
+
+    async def _async_script(self, actions: Any, name: str) -> Script | None:
+        if not actions:
+            return None
+        try:
+            sequence = cv.SCRIPT_SCHEMA(actions)
+            sequence = await async_validate_actions_config(self.hass, sequence)
+        except (vol.Invalid, HomeAssistantError) as err:
+            raise TimelineCompileError(f"{name}: {err}") from err
+        script = Script(
+            self.hass,
+            sequence,
+            f"{self.timeline['name']}: {name}",
+            DOMAIN,
+            script_mode="parallel",
+            max_runs=100,
+            logger=_LOGGER,
+        )
+        self._scripts.append(script)
+        self._entities |= script.referenced_entities
+        return script
+
+    async def async_compile(self) -> None:
+        """Turn the stored timeline into a sorted list of events."""
+        if self._compiled_for is self.timeline:
+            return
+        await self._async_stop_scripts()
+        self._scripts, self._entities = [], set()
+        events: list[_Event] = []
+        for lane in self.timeline["lanes"]:
+            if lane["muted"]:
+                continue
+            for cue in lane["cues"]:
+                if not cue["enabled"]:
+                    continue
+                start = await self._async_script(cue.get("action"), cue["name"])
+                events.append(_Event(cue["start_ms"], _ORDER_CUE_START, "cue_start", cue, start))
+                if "duration_ms" in cue:
+                    end = await self._async_script(cue.get("end_action"), f"{cue['name']} (end)")
+                    events.append(
+                        _Event(cue["start_ms"] + cue["duration_ms"], _ORDER_CUE_END, "cue_end", cue, end)
+                    )
+        for gate in self.timeline["gates"]:
+            triggers = gate["triggers"]
+            if triggers:
+                try:
+                    triggers = await async_validate_trigger_config(
+                        self.hass, cv.TRIGGER_SCHEMA(triggers)
+                    )
+                except (vol.Invalid, HomeAssistantError) as err:
+                    raise TimelineCompileError(f"Gate {gate['name']}: {err}") from err
+            events.append(_Event(gate["at_ms"], _ORDER_GATE, "gate", {**gate, "triggers": triggers}))
+        events.sort()
+        self._reset_script = await self._async_script(
+            self.timeline["settings"]["reset"]["actions"], "Reset"
+        )
+        self._events = events
+        self._compiled_for = self.timeline
+
+    # -------------------------------------------------------------- controls
+
+    async def async_play(self) -> None:
+        """Play from the start, or resume when paused. Ignored while playing."""
+        if self.state == STATE_PLAYING:
+            self._log("info", "Play ignored: already playing")
+            self._notify()
+            return
+        if self.state == STATE_PAUSED:
+            self._start_runner(self._paused_pos_ms)
+            self._start_game_clock()
+            self._log("info", "Resumed")
+            self._notify()
+            return
+        try:
+            await self.async_compile()
+        except TimelineCompileError as err:
+            self.last_error = str(err)
+            self._log("error", f"Cannot play: {err}")
+            self._notify()
+            raise
+        self.last_error = None
+        self._context = Context()
+        self._snapshot = [s for e in sorted(self._entities) if (s := self.hass.states.get(e))]
+        self._index = 0
+        self.iteration = 1
+        self.current_cue = None
+        self.waiting_gate = None
+        game_ms = self.timeline["settings"]["game_clock_ms"]
+        self._game_left_ms = game_ms
+        self._start_runner(0)
+        self._start_game_clock()
+        self._log("info", "Play")
+        self._notify()
+
+    async def async_pause(self) -> None:
+        """Freeze the playhead and the game clock."""
+        if self.state != STATE_PLAYING:
+            return
+        self._paused_pos_ms = self.position_ms
+        await self._cancel_runner()
+        self._pause_game_clock()
+        self.state = STATE_PAUSED
+        self._log("info", "Paused")
+        self._notify()
+
+    async def async_stop(self, *, reason: str = "Stopped") -> None:
+        """Stop. Devices stay as they are until a reset."""
+        was_running = self.state != STATE_IDLE
+        await self._cancel_runner()
+        self._pause_game_clock()
+        self.state = STATE_IDLE
+        self.waiting_gate = None
+        self._paused_pos_ms = 0
+        self._index = 0
+        if was_running:
+            self._log("info", reason, at_ms=0)
+            self._fire_event(EVENT_STOPPED)
+        self._notify()
+
+    async def async_reset(self) -> None:
+        """Stop and make the room ready: run the Reset lane or restore the snapshot."""
+        await self.async_stop()
+        self._game_left_ms = None
+        self.current_cue = None
+        mode = self.timeline["settings"]["reset"]["mode"]
+        context = Context()
+        if mode == "restore":
+            if self._snapshot:
+                await async_reproduce_state(self.hass, self._snapshot, context=context)
+                self._log("info", f"Reset: restored {len(self._snapshot)} entities", at_ms=0)
+            else:
+                self._log("info", "Reset: nothing to restore (not played yet)", at_ms=0)
+        else:
+            await self.async_compile()
+            if self._reset_script is not None:
+                try:
+                    await self._reset_script.async_run({"timeline": self.timeline_id}, context)
+                    self._log("info", "Reset lane ran", at_ms=0)
+                except Exception as err:  # noqa: BLE001 - report, never crash the player
+                    self._log("error", f"Reset lane failed: {err}", at_ms=0)
+            else:
+                self._log("info", "Reset: the Reset lane is empty", at_ms=0)
+        self._fire_event(EVENT_RESET, mode=mode)
+        self._notify()
+
+    @callback
+    def async_release_gate(self, how: str = "released by hand") -> bool:
+        """Let a waiting gate pass. Returns False when nothing is waiting."""
+        if self.waiting_gate is None:
+            return False
+        self._release_how = how
+        self._release.set()
+        if self.state == STATE_PAUSED:
+            # Released while paused: pass the gate now, continue on resume.
+            self._pass_gate(self.waiting_gate, how)
+        return True
+
+    @callback
+    def async_set_loop(self, enabled: bool, count: int | None = None) -> None:
+        """Change looping until the timeline is next saved (runtime only)."""
+        settings = self.timeline["settings"]
+        settings["loop"] = {"enabled": enabled, "count": count}
+        self._notify()
+
+    async def async_shutdown(self) -> None:
+        """Stop everything (integration unload)."""
+        await self._cancel_runner()
+        self._pause_game_clock()
+        await self._async_stop_scripts()
+        self._listeners.clear()
+
+    # ---------------------------------------------------------------- runner
+
+    def _start_runner(self, position_ms: int) -> None:
+        self._t0 = self.hass.loop.time() - position_ms / 1000
+        self.state = STATE_PLAYING
+        self._runner = self.hass.async_create_background_task(
+            self._async_run(), f"timelines player {self.timeline_id}"
+        )
+
+    async def _cancel_runner(self) -> None:
+        runner, self._runner = self._runner, None
+        if runner is not None and not runner.done() and runner is not asyncio.current_task():
+            runner.cancel()
+            try:
+                await runner
+            except asyncio.CancelledError:
+                pass
+
+    async def _sleep_until(self, at_ms: int) -> float:
+        """Sleep until the playhead reaches at_ms; return how late we woke (ms)."""
+        target = self._t0 + at_ms / 1000
+        delay = target - self.hass.loop.time()
+        if delay > 0:
+            await asyncio.sleep(delay)
+        return max(0.0, (self.hass.loop.time() - target) * 1000)
+
+    async def _async_run(self) -> None:
+        while True:
+            if self.waiting_gate is not None:
+                if not await self._async_wait_gate(self.waiting_gate):
+                    return
+                continue
+            if self._index >= len(self._events):
+                await self._sleep_until(self.duration_ms)
+                if not self._loop_or_finish():
+                    return
+                continue
+            event = self._events[self._index]
+            drift = await self._sleep_until(event.at_ms)
+            self._index += 1
+            if event.kind == "gate":
+                self.waiting_gate = event.item
+                self._release.clear()
+                self._log("gate", f"Waiting at gate: {event.item['name']}", at_ms=event.at_ms)
+                self._fire_event(EVENT_GATE_WAITING, gate_id=event.item["id"], gate_name=event.item["name"])
+                self._notify()
+                continue
+            self._fire(event, drift)
+
+    @callback
+    def _fire(self, event: _Event, drift_ms: float) -> None:
+        cue = event.item
+        starting = event.kind == "cue_start"
+        if starting:
+            self.current_cue = cue["name"]
+        drift = round(drift_ms, 1)
+        self._log(
+            "cue" if starting else "cue_end",
+            f"{'Cue fired' if starting else 'Cue ended'}: {cue['name']}",
+            at_ms=event.at_ms,
+            drift_ms=drift,
+        )
+        self._fire_event(
+            EVENT_CUE_FIRED if starting else EVENT_CUE_ENDED,
+            cue_id=cue["id"],
+            cue_name=cue["name"],
+            scheduled_ms=event.at_ms,
+            drift_ms=drift,
+            loop_iteration=self.iteration,
+        )
+        if event.script is not None:
+            self.hass.async_create_background_task(
+                self._async_run_script(event), f"timelines cue {cue['id']}"
+            )
+        if starting:
+            self._notify()
+
+    async def _async_run_script(self, event: _Event) -> None:
+        assert event.script is not None
+        try:
+            await event.script.async_run(
+                {"timeline": self.timeline_id, "cue": event.item["id"], "loop_iteration": self.iteration},
+                self._context,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001 - a failing cue must not stop the show
+            self._log("error", f"Cue failed: {event.item['name']}: {err}", at_ms=event.at_ms)
+            self._notify()
+
+    async def _async_wait_gate(self, gate: dict[str, Any]) -> bool:
+        """Hold until released. Returns False when the show stopped here."""
+
+        @callback
+        def triggered(run_variables: dict[str, Any], context: Context | None = None) -> None:
+            if not self._release.is_set():
+                self._release_how = "trigger"
+                self._release.set()
+
+        remove: CALLBACK_TYPE | None = None
+        if gate["triggers"]:
+            remove = await async_initialize_triggers(
+                self.hass,
+                gate["triggers"],
+                triggered,
+                DOMAIN,
+                f"{self.timeline['name']} gate {gate['name']}",
+                lambda level, msg, **kw: _LOGGER.log(level, "%s %s", msg, gate["name"], **kw),
+            )
+        try:
+            timeout = gate.get("timeout_ms")
+            try:
+                async with asyncio.timeout(timeout / 1000 if timeout else None):
+                    await self._release.wait()
+            except TimeoutError:
+                if gate["on_timeout"] == "stop":
+                    self._log("gate", f"Gate timed out, stopping: {gate['name']}")
+                    self._runner = None
+                    await self.async_stop(reason="Stopped: gate timed out")
+                    return False
+                self._release_how = "timeout"
+        finally:
+            if remove is not None:
+                remove()
+        if self.waiting_gate is gate:  # not already passed while paused
+            self._pass_gate(gate, self._release_how)
+        return True
+
+    @callback
+    def _pass_gate(self, gate: dict[str, Any], how: str) -> None:
+        self.waiting_gate = None
+        self._paused_pos_ms = gate["at_ms"]
+        self._t0 = self.hass.loop.time() - gate["at_ms"] / 1000
+        self._log("gate", f"Gate passed ({how}): {gate['name']}", at_ms=gate["at_ms"])
+        self._fire_event(EVENT_GATE_RELEASED, gate_id=gate["id"], gate_name=gate["name"], how=how)
+        self._notify()
+
+    @callback
+    def _loop_or_finish(self) -> bool:
+        count = self.loop_count
+        if self.loop_enabled and (count is None or self.iteration < count):
+            self.iteration += 1
+            self._index = 0
+            self._t0 += self.duration_ms / 1000  # keep loops exactly back to back
+            self._log("loop", f"Loop {self.iteration} started", at_ms=0)
+            self._fire_event(EVENT_LOOP_COMPLETED, loop_iteration=self.iteration - 1)
+            self._notify()
+            return True
+        self._runner = None
+        self._pause_game_clock()
+        self.state = STATE_IDLE
+        self._paused_pos_ms = 0
+        self._index = 0
+        self._log("info", "Show finished", at_ms=self.duration_ms)
+        self._fire_event(EVENT_FINISHED, loop_iteration=self.iteration)
+        self._notify()
+        return False
+
+    # ------------------------------------------------------------ game clock
+
+    def _start_game_clock(self) -> None:
+        left = self.game_clock_ms
+        if left is None or left <= 0 or self._game_handle is not None:
+            return
+        self._game_started = self.hass.loop.time()
+        self._game_handle = self.hass.loop.call_later(left / 1000, self._game_clock_expired)
+
+    def _pause_game_clock(self) -> None:
+        if self._game_handle is None:
+            return
+        self._game_left_ms = self.game_clock_ms
+        self._game_handle.cancel()
+        self._game_handle = None
+
+    @callback
+    def _game_clock_expired(self) -> None:
+        self._game_handle = None
+        self._game_left_ms = 0
+        self._log("info", "Game clock ran out")
+        self._fire_event(EVENT_GAME_CLOCK_EXPIRED)
+        self._notify()
+
+    async def _async_stop_scripts(self) -> None:
+        for script in self._scripts:
+            await script.async_stop()

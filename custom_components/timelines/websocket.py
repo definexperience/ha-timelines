@@ -7,8 +7,10 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
+from .manager import TimelineManager
 from .store import TimelineNotFound, TimelineStore
 
 
@@ -16,10 +18,14 @@ def _store(hass: HomeAssistant) -> TimelineStore:
     return hass.data[DOMAIN]["store"]
 
 
+def _manager(hass: HomeAssistant) -> TimelineManager:
+    return hass.data[DOMAIN]["manager"]
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
     """Register the WebSocket commands (safe to call more than once)."""
-    for handler in (ws_list, ws_get, ws_create, ws_save, ws_delete):
+    for handler in (ws_list, ws_get, ws_create, ws_save, ws_delete, ws_run_log):
         websocket_api.async_register_command(hass, handler)
 
 
@@ -28,8 +34,13 @@ def async_register(hass: HomeAssistant) -> None:
 def ws_list(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """List all timelines (summaries)."""
-    connection.send_result(msg["id"], _store(hass).async_list())
+    """List all timelines (summaries) with their entity id."""
+    registry = er.async_get(hass)
+    result = []
+    for summary in _store(hass).async_list():
+        entity_id = registry.async_get_entity_id("media_player", DOMAIN, summary["id"])
+        result.append({**summary, "entity_id": entity_id})
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command(
@@ -58,7 +69,7 @@ async def ws_create(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Create an empty timeline."""
-    connection.send_result(msg["id"], await _store(hass).async_create(msg["name"]))
+    connection.send_result(msg["id"], await _manager(hass).async_create(msg["name"]))
 
 
 @websocket_api.require_admin
@@ -71,7 +82,7 @@ async def ws_save(
 ) -> None:
     """Validate and save a whole timeline."""
     try:
-        saved = await _store(hass).async_save(msg["timeline"])
+        saved = await _manager(hass).async_save(msg["timeline"])
     except vol.Invalid as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
         return
@@ -88,8 +99,27 @@ async def ws_delete(
 ) -> None:
     """Delete a timeline."""
     try:
-        await _store(hass).async_delete(msg["timeline_id"])
+        await _manager(hass).async_delete(msg["timeline_id"])
     except TimelineNotFound:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Timeline not found")
         return
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "timelines/run_log",
+        vol.Required("timeline_id"): str,
+        vol.Optional("limit", default=50): vol.All(int, vol.Range(min=1, max=200)),
+    }
+)
+@callback
+def ws_run_log(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return the newest run-log entries of a timeline (newest first)."""
+    player = _manager(hass).players.get(msg["timeline_id"])
+    if player is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Timeline not found")
+        return
+    connection.send_result(msg["id"], list(player.run_log)[: msg["limit"]])

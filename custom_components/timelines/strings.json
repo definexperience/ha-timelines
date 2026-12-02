@@ -9,5 +9,29 @@
     "abort": {
       "single_instance_allowed": "Timelines is already set up."
     }
+  },
+  "services": {
+    "reset": {
+      "name": "Reset",
+      "description": "Stops the timeline and makes the room ready: runs the Reset lane or restores the pre-show state."
+    },
+    "release_gate": {
+      "name": "Release gate",
+      "description": "Lets the gate the timeline is waiting at pass (the Go button)."
+    },
+    "set_loop": {
+      "name": "Set loop",
+      "description": "Turns looping on or off until the timeline is next saved.",
+      "fields": {
+        "enabled": {
+          "name": "Enabled",
+          "description": "Loop the timeline."
+        },
+        "count": {
+          "name": "Count",
+          "description": "How many times to play in total. Leave empty to loop forever."
+        }
+      }
+    }
   }
 }
