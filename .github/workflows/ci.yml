@@ -7,13 +7,25 @@ on:
 
 jobs:
   tests:
+    name: tests (${{ matrix.ha }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported Home Assistant (keep in step with hacs.json)
+          - ha: "HA 2026.2.0"
+            harness: "pytest-homeassistant-custom-component==0.13.313"
+          # Newest release the test harness supports
+          - ha: "HA latest"
+            harness: "pytest-homeassistant-custom-component"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -r requirements_test.txt
+      - run: pip install "${{ matrix.harness }}"
+      - run: python -c "from homeassistant.const import __version__; print('Home Assistant', __version__)"
       - name: Install the HA frontend package that matches the installed HA
         run: |
           pip install "$(python -c "import json,importlib.resources as r;print(json.loads((r.files('homeassistant.components.frontend')/'manifest.json').read_text())['requirements'][0])")"
