@@ -347,6 +347,63 @@ class TimelinePlayer:
         settings["loop"] = {"enabled": enabled, "count": count}
         self._notify()
 
+    # ------------------------------------------------------- HA restarts
+
+    def runtime_data(self) -> dict[str, Any] | None:
+        """What a running show needs to continue after an HA restart."""
+        if self.state == STATE_IDLE:
+            return None
+        return {
+            "state": self.state,
+            "position_ms": self.position_ms,
+            "iteration": self.iteration,
+            "waiting_gate": self.waiting_gate["id"] if self.waiting_gate else None,
+            "game_left_ms": self.game_clock_ms,
+            "current_cue": self.current_cue,
+            "snapshot": [s.as_dict() for s in self._snapshot],
+        }
+
+    async def async_restore(self, data: dict[str, Any]) -> None:
+        """Pick up a show that was running when HA stopped, per the timeline's setting."""
+        mode = self.timeline["settings"]["on_restart"]
+        self._snapshot = [s for d in data.get("snapshot", []) if (s := State.from_dict(d))]
+        position = int(data.get("position_ms", 0))
+        if mode == "stopped":
+            self._log("info", "HA restarted: the show stays stopped", at_ms=position)
+            self._notify()
+            return
+        try:
+            await self.async_compile()
+        except TimelineCompileError as err:
+            self.last_error = str(err)
+            self._log("error", f"HA restarted: cannot continue: {err}", at_ms=position)
+            self._notify()
+            return
+        gate_id = data.get("waiting_gate")
+        gate_index = next(
+            (i for i, e in enumerate(self._events) if e.kind == "gate" and e.item["id"] == gate_id),
+            None,
+        )
+        if gate_index is not None:
+            self.waiting_gate = self._events[gate_index].item
+            position = self.waiting_gate["at_ms"]
+            self._index = gate_index + 1
+        else:
+            self._index = next(
+                (i for i, e in enumerate(self._events) if e.at_ms > position), len(self._events)
+            )
+        self._context = Context()
+        self.iteration = int(data.get("iteration", 1))
+        self.current_cue = data.get("current_cue")
+        self._game_left_ms = data.get("game_left_ms")
+        self._paused_pos_ms = min(position, self.duration_ms)
+        self.state = STATE_PAUSED
+        self._log("info", f"HA restarted: paused at {position / 1000:.1f} s", at_ms=position)
+        if mode == "resume" and data.get("state") == STATE_PLAYING:
+            await self.async_play()  # resumes from the paused position
+        else:
+            self._notify()
+
     async def async_shutdown(self) -> None:
         """Stop everything (integration unload)."""
         await self._cancel_runner()

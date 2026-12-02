@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 
 from . import websocket
 from .const import (
+    CARD_FILE,
     DOMAIN,
     PANEL_COMPONENT,
     PANEL_FILE,
@@ -47,6 +48,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=False)]
         )
         domain_data["static_registered"] = True
+        # The dashboard card loads on every page, so it is available in all dashboards.
+        frontend.add_extra_js_url(hass, f"{STATIC_URL}/{CARD_FILE}?v={VERSION}")
 
     await panel_custom.async_register_panel(
         hass,

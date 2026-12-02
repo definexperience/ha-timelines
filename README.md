@@ -2,7 +2,7 @@
 
 Build small shows inside Home Assistant: place actions on a visual timeline, wait for triggers, loop, and watch the playhead move. Made first for escape rooms and game cues.
 
-> **Status: early development (M4).** Build timelines visually: lanes, cues and gates you drag on a time ruler, with Home Assistant's own action and trigger editors in the inspector. Playback, gates, loop, reset and the game clock work, and each timeline is a `media_player` entity. Still to come: the dashboard card, seeking and the HA-restart option.
+> **Status: early development (M5).** Build timelines visually, play them with gates, loops, reset and a game clock, and run the game from a dashboard card. A show that is running when Home Assistant restarts stays paused, resumes, or stops, as you choose per timeline. Still to come before v0.1: polish, docs and a beta.
 
 ## What's planned for v0.1
 
@@ -48,10 +48,25 @@ custom_components/timelines/   the integration
   websocket.py   timelines/list, get, create, save, delete, run_log
 frontend/src/    the sidebar panel source
   timelines-panel.ts   list of timelines, routing, YAML editor
+  timelines-card.ts    the dashboard card
   timeline-editor.ts   the visual editor (lanes, cues, gates, inspector)
   tl-config-editor.ts  HA's action/trigger editors with a YAML fallback
 tests/           pytest-homeassistant-custom-component tests
 ```
+
+## Dashboard card
+
+Add the **Timeline** card from the card picker (it is loaded automatically), or in YAML:
+
+```yaml
+type: custom:timelines-card
+entity: media_player.timeline_the_lab
+show_game_clock: true   # optional
+show_stop: true         # optional
+show_reset: true        # optional
+```
+
+It shows the progress, the current cue, the gate it is waiting at with a big **Go** button, the game time left, and Play / Pause, Stop and Reset room.
 
 ## Using a timeline
 

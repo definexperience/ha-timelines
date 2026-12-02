@@ -19,6 +19,7 @@ from homeassistant.helpers import entity_platform
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData, RestoreEntity
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
@@ -58,7 +59,7 @@ async def async_setup_entry(
     )
 
 
-class TimelineEntity(MediaPlayerEntity):
+class TimelineEntity(MediaPlayerEntity, RestoreEntity):
     """A timeline you can play, pause, stop and loop like media."""
 
     _attr_should_poll = False
@@ -77,12 +78,22 @@ class TimelineEntity(MediaPlayerEntity):
         self._position_updated_at = dt_util.utcnow()
 
     async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_extra_data()) is not None:
+            data = last.as_dict()
+            if data.get("state"):
+                await self._player.async_restore(data)
         self.async_on_remove(self._player.async_add_listener(self._changed))
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass, SIGNAL_TIMELINE_REMOVED.format(self._player.timeline_id), self._removed
             )
         )
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        """Saved by HA when it stops, so a running show can continue after a restart."""
+        return RestoredExtraData(self._player.runtime_data() or {})
 
     @callback
     def _changed(self) -> None:
