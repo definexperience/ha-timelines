@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "timelines"
-VERSION = "0.2.0-beta.1"  # keep in step with manifest.json
+VERSION = "0.2.0-beta.2"  # keep in step with manifest.json
 
 STORAGE_KEY = DOMAIN
 STORAGE_VERSION = 1
@@ -21,6 +21,6 @@ STATIC_URL = "/timelines_static"
 PANEL_FILE = "timelines-panel.js"
 CARD_FILE = "timelines-card.js"
 
-ON_TIMEOUT_OPTIONS = ("continue", "stop")
+ON_TIMEOUT_OPTIONS = ("continue", "stop", "jump")
 RESET_MODES = ("lane", "restore")
 RESTART_MODES = ("stopped", "resume", "paused")

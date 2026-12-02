@@ -642,6 +642,12 @@ class TimelinePlayer:
                 async with asyncio.timeout(timeout / 1000 if timeout else None):
                     await self._release.wait()
             except TimeoutError:
+                if gate["on_timeout"] == "jump":
+                    if remove is not None:
+                        remove()
+                        remove = None
+                    self._jump_from_gate(gate)
+                    return True
                 if gate["on_timeout"] == "stop":
                     self._log("gate", f"Gate timed out, stopping: {gate['name']}")
                     self._runner = None
@@ -654,6 +660,28 @@ class TimelinePlayer:
         if self.waiting_gate is gate:  # not already passed while paused
             self._pass_gate(gate, self._release_how)
         return True
+
+    @callback
+    def _jump_from_gate(self, gate: dict[str, Any]) -> None:
+        """A gate timed out with "jump": continue playing from its marker."""
+        marker = next((m for m in self.markers if m["id"] == gate.get("timeout_marker")), None)
+        if marker is None:  # marker removed since: behave like "continue"
+            self._pass_gate(gate, "timeout")
+            return
+        position = min(marker["at_ms"], self.duration_ms - 1)
+        self.waiting_gate = None
+        self._fire_event(EVENT_GATE_RELEASED, gate_id=gate["id"], gate_name=gate["name"], how="timeout_jump")
+        self._log("gate", f"Gate timed out: {gate['name']}, jumping to {marker['name']}", at_ms=gate["at_ms"])
+        # Gates and cues after the marker run again, as on a seek; chase follows the timeline setting.
+        self._index = self._index_at(position)
+        before = [e for e in self._events[: self._index] if e.kind == "cue_start"]
+        self.current_cue = before[-1].item["name"] if before else None
+        if self.timeline["settings"].get("seek_chase", True):
+            self._chase(position)
+        self._paused_pos_ms = position
+        self._t0 = self.hass.loop.time() - position / 1000
+        self._fire_event(EVENT_SEEK, position_ms=position, marker=marker["name"], reason="gate_timeout")
+        self._notify()
 
     @callback
     def _pass_gate(self, gate: dict[str, Any], how: str) -> None:

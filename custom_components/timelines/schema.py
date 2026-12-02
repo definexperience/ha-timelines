@@ -68,6 +68,8 @@ GATE_SCHEMA = vol.Schema(
         # No timeout means the gate waits forever (team decision).
         vol.Optional("timeout_ms"): LENGTH_MS,
         vol.Optional("on_timeout", default="continue"): vol.In(ON_TIMEOUT_OPTIONS),
+        # With on_timeout "jump": the marker (id) to jump to.
+        vol.Optional("timeout_marker"): ITEM_ID,
     }
 )
 
@@ -139,6 +141,10 @@ def _check_inside(timeline: dict[str, Any]) -> dict[str, Any]:
         claim(marker["id"])
         if marker["at_ms"] >= duration:
             raise vol.Invalid(f"marker {marker['id']} is past the end of the timeline")
+    marker_ids = {m["id"] for m in timeline["markers"]}
+    for gate in timeline["gates"]:
+        if gate["on_timeout"] == "jump" and gate.get("timeout_marker") not in marker_ids:
+            raise vol.Invalid(f"gate {gate['id']} jumps to a marker that does not exist")
     game = timeline["settings"]["game_clock_ms"]
     for cue in timeline["clock_cues"]:
         claim(cue["id"])

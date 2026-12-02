@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.2
+
+- **Gate timeout can jump to a marker**: besides continue and stop, a gate that times out can jump to a marker and play on from there. Jumping back before the gate repeats that part (a hint loop) until the players solve it. Skipped cues follow the timeline's seek setting (chase or fire nothing).
+
 ## 0.2.0-beta.1
 
 - **Seek**: click the ruler, `timelines.seek` (position or marker) or `media_player.media_seek`. Chase (per lane, the state it would have there) or fire nothing, chosen per seek; the timeline's default is a setting. Seeking a stopped timeline leaves it paused there.

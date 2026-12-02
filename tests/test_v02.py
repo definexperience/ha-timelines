@@ -189,3 +189,32 @@ def test_schema_checks() -> None:
         TIMELINE_SCHEMA({"id": "x", "name": "X", "settings": {"loop": {"start_ms": 5000, "end_ms": 1000}}})
     with pytest.raises(vol.Invalid, match="marker"):
         TIMELINE_SCHEMA({"id": "x", "name": "X", "duration_ms": 1000, "markers": [{"id": "m", "name": "M", "at_ms": 2000}]})
+
+
+async def test_gate_timeout_jumps_to_marker(hass: HomeAssistant, setup_integration) -> None:
+    cues = async_capture_events(hass, "test_cue")
+    finished = async_capture_events(hass, EVENT_FINISHED)
+    await _make(
+        hass,
+        duration_ms=600,
+        settings={"seek_chase": False},
+        markers=[{"id": "hint", "name": "Hint 1", "at_ms": 100}],
+        lanes=[{"id": "l", "name": "L", "cues": [_cue("hint_cue", 200), _cue("after", 400)]}],
+        gates=[{"id": "g", "name": "Keypad", "at_ms": 300, "timeout_ms": 200, "on_timeout": "jump", "timeout_marker": "hint"}],
+    )
+    await _call(hass, "media_player", "media_play")
+    # First pass, timeout, jump back to the hint: the hint cue plays a second time.
+    await _wait_for(lambda: _names(cues).count("hint_cue") == 2)
+    assert "after" not in _names(cues)
+    # Players solve it now: Go releases the gate and the show goes on.
+    await _wait_for(lambda: hass.states.get(ENTITY).attributes["waiting"])
+    await _call(hass, DOMAIN, "release_gate")
+    await _wait_for(lambda: finished)
+    assert _names(cues)[-1] == "after"
+
+
+def test_jump_needs_an_existing_marker() -> None:
+    with pytest.raises(vol.Invalid, match="marker that does not exist"):
+        TIMELINE_SCHEMA(
+            {"id": "x", "name": "X", "gates": [{"id": "g", "name": "G", "at_ms": 0, "timeout_ms": 1000, "on_timeout": "jump", "timeout_marker": "nope"}]}
+        )

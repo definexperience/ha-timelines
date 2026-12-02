@@ -34,6 +34,7 @@ A gate holds the show until something happens.
 1. Press **+ Gate** and drag its tag on the ruler to 0:20 (before the alarm and the drawer).
 2. Name it **Keypad solved** and add a trigger under **Continue when**: *Entity → State*, your "Keypad solved" helper, to *On*.
 3. Leave **Timeout** off: the gate waits until the keypad is solved, or until someone presses **Go**.
+4. Or tick **Timeout** and choose what happens when it runs out: continue, stop, or **Jump to a marker**. Put a marker (for example **Hint 1**) before the gate and the show replays the hint part every time the players take too long, until they solve it.
 
 ## 5. Save and play
 

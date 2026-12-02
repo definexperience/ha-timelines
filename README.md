@@ -8,7 +8,7 @@ Build small shows inside Home Assistant. Place actions on a visual timeline, let
 
 - **Visual editor** in the sidebar: lanes, cues, gates and markers on a time ruler. Drag to move, drag an edge to change a cue's length, select several cues and copy/paste them, snap to 0.1, 0.5 or 1 s, zoom, undo and redo.
 - **Cues run any Home Assistant action**, edited with Home Assistant's own action editor (or YAML). A cue can have a length with an end action, for example "red alarm for 6 seconds, then back to blue".
-- **Gates** hold the show until any Home Assistant trigger fires, someone presses **Go**, or an optional timeout runs out.
+- **Gates** hold the show until any Home Assistant trigger fires, someone presses **Go**, or an optional timeout runs out; then the show continues, stops, or jumps to a marker (for example back to a hint).
 - **Loop** the whole timeline or just a region, a number of times or forever.
 - **Seek and markers**: click the ruler or jump to a named marker; skipped cues either *chase* (each lane gets the state it would have there) or don't run.
 - **Game clock**: a countdown that keeps running while gates wait, with its own cues ("10 minutes left").
@@ -101,7 +101,7 @@ Cues are scheduled on Home Assistant's own clock and their actions run in the ba
 ## Limits in this version
 
 - Positions snap to 100 ms at the finest.
-- Jump items on the timeline (and "jump to a marker" as a gate's timeout action) are planned for v0.3.
+- Jump items placed on the timeline itself are planned for v0.3.
 - The editor uses Home Assistant's own action and trigger editors. They are not an official API for custom integrations; if a Home Assistant update breaks them, the editor falls back to YAML until Timelines is updated.
 
 ## Development

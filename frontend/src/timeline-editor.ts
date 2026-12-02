@@ -289,7 +289,14 @@ export class TimelineEditor extends LitElement {
       return;
     }
     if (sel.kind === "marker") {
-      this._change((t) => (t.markers = t.markers.filter((m) => m.id !== sel.id)));
+      this._change((t) => {
+        t.markers = t.markers.filter((m) => m.id !== sel.id);
+        for (const g of t.gates)
+          if (g.timeout_marker === sel.id) {
+            g.on_timeout = "continue";
+            delete g.timeout_marker;
+          }
+      });
     } else if (sel.kind === "clock") {
       this._change((t) => (t.clock_cues = t.clock_cues.filter((c) => c.id !== sel.id)));
     } else if (sel.kind === "lane") {
@@ -847,10 +854,24 @@ export class TimelineEditor extends LitElement {
         ${g.timeout_ms != null
           ? html`${this._time("Wait at most", g.timeout_ms, (v) => set((x) => (x.timeout_ms = Math.max(GRID_MS, v))))}
               <label class="field">Then
-                <select @change=${(ev: Event) => set((x) => (x.on_timeout = (ev.target as HTMLSelectElement).value as Gate["on_timeout"]))}>
+                <select @change=${(ev: Event) => set((x) => {
+                  x.on_timeout = (ev.target as HTMLSelectElement).value as Gate["on_timeout"];
+                  if (x.on_timeout === "jump") x.timeout_marker ??= (t.markers ?? [])[0]?.id;
+                  else delete x.timeout_marker;
+                })}>
                   <option value="continue" ?selected=${g.on_timeout === "continue"}>Continue the show</option>
                   <option value="stop" ?selected=${g.on_timeout === "stop"}>Stop the show</option>
-                </select></label>`
+                  <option value="jump" ?selected=${g.on_timeout === "jump"} ?disabled=${!(t.markers ?? []).length}>
+                    Jump to a marker${(t.markers ?? []).length ? "" : " (add a marker first)"}
+                  </option>
+                </select></label>
+              ${g.on_timeout === "jump"
+                ? html`<label class="field">Marker
+                      <select @change=${(ev: Event) => set((x) => (x.timeout_marker = (ev.target as HTMLSelectElement).value))}>
+                        ${(t.markers ?? []).map((m) => html`<option value=${m.id} ?selected=${m.id === g.timeout_marker}>${m.name} (${fmt(m.at_ms)})</option>`)}
+                      </select></label>
+                    <p class="muted small">The show continues from the marker. Cues and gates after it run again, so jumping back before this gate repeats a part, for example a hint, until the players solve it.</p>`
+                : nothing}`
           : html`<p class="muted">No timeout: waits until a trigger fires or someone presses Go.</p>`}
         <div class="row"><button class="danger" @click=${this._deleteSelected}>Delete gate</button></div>`;
     }

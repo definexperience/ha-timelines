@@ -42,7 +42,8 @@ export interface Gate {
   at_ms: number;
   triggers: TriggerConfig[];
   timeout_ms?: number;
-  on_timeout: "continue" | "stop";
+  on_timeout: "continue" | "stop" | "jump";
+  timeout_marker?: string;
 }
 
 export interface Settings {
