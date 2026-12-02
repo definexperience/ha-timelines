@@ -1,9 +1,12 @@
 name: Release
 
-# Push a tag like v0.1.0-alpha.1 to publish a release with timelines.zip attached.
+# Publish a release with timelines.zip attached: push a tag like v0.1.0-alpha.1,
+# or run this workflow by hand (Actions → Release → Run workflow); it then tags
+# the current main with v<manifest version>.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,19 +16,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check the manifest version matches the tag
+      - name: Work out the tag from the manifest version
+        id: version
         run: |
-          TAG="${GITHUB_REF_NAME#v}"
           MANIFEST=$(python3 -c "import json;print(json.load(open('custom_components/timelines/manifest.json'))['version'])")
-          test "$TAG" = "$MANIFEST" || { echo "Tag $TAG != manifest $MANIFEST"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            test "${GITHUB_REF_NAME#v}" = "$MANIFEST" || { echo "Tag $GITHUB_REF_NAME != manifest $MANIFEST"; exit 1; }
+          fi
+          echo "tag=v$MANIFEST" >> "$GITHUB_OUTPUT"
       - name: Build timelines.zip
         run: |
           cd custom_components/timelines
           zip -r "$GITHUB_WORKSPACE/timelines.zip" . -x '__pycache__/*'
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: timelines.zip
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(steps.version.outputs.tag, '-') }}
           generate_release_notes: true
           body: |
             **Install:** unzip `timelines.zip` into `config/custom_components/timelines/`, restart Home Assistant, then add Timelines under Settings → Devices & services. Requires Home Assistant 2026.2 or newer.
