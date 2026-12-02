@@ -14,7 +14,7 @@ Build small shows inside Home Assistant: place actions on a visual timeline, wai
 
 ## Install (development)
 
-1. In HACS, add this repository as a custom repository of type **Integration** (the repository must be public for that), or copy `custom_components/timelines` into your `config/custom_components/` folder.
+1. Download `timelines.zip` from the latest [release](https://github.com/definexperience/ha-timelines/releases) and unzip it into `config/custom_components/timelines/` (so `manifest.json` ends up in that folder). Once the repository is public you can instead add it in HACS as a custom repository of type **Integration**.
 2. Restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration → Timelines**.
 4. Open **Timelines** in the sidebar (admins only).
