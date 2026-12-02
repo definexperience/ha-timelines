@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.3
+
+- **Gate timeout countdown**: while a gate with a timeout waits, the dashboard card, the Timelines page and the editor show the time left and what happens then ("0:44 then jumps to Act 2"); the card has a small bar that runs down. In the editor, a gate tag shows its timeout (also when not playing).
+- Pausing while a gate waits now keeps the time left on its timeout (it used to start over), also across an HA restart.
+- New entity attributes: `gate_timeout`, `gate_timeout_remaining`, `gate_on_timeout`, `gate_timeout_marker`.
+
 ## 0.2.0-beta.2
 
 - **Gate timeout can jump to a marker**: besides continue and stop, a gate that times out can jump to a marker and play on from there. Jumping back before the gate repeats that part (a hint loop) until the players solve it. Skipped cues follow the timeline's seek setting (chase or fire nothing).

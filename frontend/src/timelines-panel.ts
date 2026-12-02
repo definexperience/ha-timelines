@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { dump, load } from "js-yaml";
 import { exampleYaml } from "./example";
-import { gameLeft } from "./model";
+import { countdown, gameLeft, gateLeft, timeoutThen } from "./model";
 import "./timeline-editor";
 import type { TimelineEditor } from "./timeline-editor";
 import type { HassEntity, HomeAssistant, RunLogEntry, TimelineSummary } from "./types";
@@ -283,7 +283,9 @@ export class TimelinesPanel extends LitElement {
           <span class="mono">${this._fmt(pos, true)} / ${this._fmt(dur)}</span>
           <span class="grow">
             ${waiting
-              ? html`Waiting at gate: <b>${e?.attributes.waiting_for}</b>`
+              ? html`Waiting at gate: <b>${e?.attributes.waiting_for}</b>${gateLeft(e) != null
+                  ? html` · <span class="mono">${countdown(gateLeft(e)!)}</span> then ${timeoutThen(e!.attributes)}`
+                  : nothing}`
               : e?.attributes.current_cue
                 ? html`Now: ${e.attributes.current_cue}`
                 : nothing}

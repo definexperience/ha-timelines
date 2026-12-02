@@ -105,6 +105,9 @@ class TimelinePlayer:
         self._runner: asyncio.Task[None] | None = None
         self._release = asyncio.Event()
         self._release_how = ""
+        # Gate timeout: the deadline while waiting, or what is left while paused.
+        self._gate_deadline: float | None = None
+        self._gate_left_ms: int | None = None
         self._context: Context | None = None
         self._snapshot: list[State] = []
 
@@ -157,6 +160,17 @@ class TimelinePlayer:
         if count is not None and self.iteration >= count:
             return None
         return self.loop_region[1]
+
+    @property
+    def gate_timeout_left_ms(self) -> int | None:
+        """Time left before the waiting gate times out, or None."""
+        if self.waiting_gate is None or not self.waiting_gate.get("timeout_ms"):
+            return None
+        if self._gate_deadline is not None:
+            return max(0, int((self._gate_deadline - self.hass.loop.time()) * 1000))
+        if self._gate_left_ms is not None:
+            return self._gate_left_ms
+        return self.waiting_gate["timeout_ms"]
 
     @property
     def markers(self) -> list[dict[str, Any]]:
@@ -342,6 +356,7 @@ class TimelinePlayer:
         self._pause_game_clock()
         self.state = STATE_IDLE
         self.waiting_gate = None
+        self._gate_left_ms = None
         self._paused_pos_ms = 0
         self._index = 0
         if was_running:
@@ -422,6 +437,7 @@ class TimelinePlayer:
             await self._cancel_runner()
         position = int(min(max(position_ms, 0), self.duration_ms - 1))
         self.waiting_gate = None
+        self._gate_left_ms = None
         self._release.clear()
         self._index = self._index_at(position)
         before = [e for e in self._events[: self._index] if e.kind == "cue_start"]
@@ -466,6 +482,7 @@ class TimelinePlayer:
             "game_left_ms": self.game_clock_ms,
             "current_cue": self.current_cue,
             "clock_fired": sorted(self._clock_fired),
+            "gate_left_ms": self.gate_timeout_left_ms,
             "snapshot": [s.as_dict() for s in self._snapshot],
         }
 
@@ -503,6 +520,7 @@ class TimelinePlayer:
         self.current_cue = data.get("current_cue")
         self._game_left_ms = data.get("game_left_ms")
         self._clock_fired = set(data.get("clock_fired", []))
+        self._gate_left_ms = data.get("gate_left_ms") if gate_index is not None else None
         self._paused_pos_ms = min(position, self.duration_ms)
         self.state = STATE_PAUSED
         self._log("info", f"HA restarted: paused at {position / 1000:.1f} s", at_ms=position)
@@ -638,8 +656,14 @@ class TimelinePlayer:
             )
         try:
             timeout = gate.get("timeout_ms")
+            if timeout:
+                # Continue the countdown where a pause left it.
+                left = self._gate_left_ms if self._gate_left_ms is not None else timeout
+                self._gate_deadline = self.hass.loop.time() + left / 1000
+                self._gate_left_ms = None
+                self._notify()
             try:
-                async with asyncio.timeout(timeout / 1000 if timeout else None):
+                async with asyncio.timeout(left / 1000 if timeout else None):
                     await self._release.wait()
             except TimeoutError:
                 if gate["on_timeout"] == "jump":
@@ -654,7 +678,13 @@ class TimelinePlayer:
                     await self.async_stop(reason="Stopped: gate timed out")
                     return False
                 self._release_how = "timeout"
+        except asyncio.CancelledError:
+            # Paused while waiting: keep the time left on the gate's timeout.
+            if self._gate_deadline is not None:
+                self._gate_left_ms = max(0, int((self._gate_deadline - self.hass.loop.time()) * 1000))
+            raise
         finally:
+            self._gate_deadline = None
             if remove is not None:
                 remove()
         if self.waiting_gate is gate:  # not already passed while paused
@@ -670,6 +700,7 @@ class TimelinePlayer:
             return
         position = min(marker["at_ms"], self.duration_ms - 1)
         self.waiting_gate = None
+        self._gate_left_ms = None
         self._fire_event(EVENT_GATE_RELEASED, gate_id=gate["id"], gate_name=gate["name"], how="timeout_jump")
         self._log("gate", f"Gate timed out: {gate['name']}, jumping to {marker['name']}", at_ms=gate["at_ms"])
         # Gates and cues after the marker run again, as on a seek; chase follows the timeline setting.
@@ -686,6 +717,7 @@ class TimelinePlayer:
     @callback
     def _pass_gate(self, gate: dict[str, Any], how: str) -> None:
         self.waiting_gate = None
+        self._gate_left_ms = None
         self._paused_pos_ms = gate["at_ms"]
         self._t0 = self.hass.loop.time() - gate["at_ms"] / 1000
         self._log("gate", f"Gate passed ({how}): {gate['name']}", at_ms=gate["at_ms"])

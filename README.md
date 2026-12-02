@@ -56,6 +56,8 @@ show_stop: true         # optional
 show_reset: true        # optional
 ```
 
+When the gate the show waits at has a timeout, the card shows a countdown and what happens then, for example *0:44 then jumps to Hint 1*.
+
 ## Using a timeline in automations
 
 Each timeline is `media_player.timeline_<id>`.
@@ -70,7 +72,7 @@ Each timeline is `media_player.timeline_<id>`.
 
 While a gate waits, the entity shows **paused** so media cards stop their progress bar; the `timeline_state` attribute still says `playing`.
 
-**Attributes:** `timeline_state` (playing / paused / idle), `waiting`, `waiting_for`, `current_cue`, `loop_iteration`, `game_clock_remaining` (seconds), `markers`, `last_error`.
+**Attributes:** `timeline_state` (playing / paused / idle), `waiting`, `waiting_for`, `current_cue`, `loop_iteration`, `game_clock_remaining` (seconds), `markers`, `last_error`, and while a gate with a timeout waits: `gate_timeout` and `gate_timeout_remaining` (seconds), `gate_on_timeout` (continue / stop / jump) and `gate_timeout_marker`.
 
 **Seek on a stopped timeline** makes it paused at that point, so Play continues from there. **Chase** runs, per lane, the cue that would be active at the new position (or the end action of the last finished one); with chase off, skipped cues don't run.
 

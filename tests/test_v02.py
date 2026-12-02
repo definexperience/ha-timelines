@@ -218,3 +218,31 @@ def test_jump_needs_an_existing_marker() -> None:
         TIMELINE_SCHEMA(
             {"id": "x", "name": "X", "gates": [{"id": "g", "name": "G", "at_ms": 0, "timeout_ms": 1000, "on_timeout": "jump", "timeout_marker": "nope"}]}
         )
+
+
+async def test_gate_timeout_countdown_survives_pause(hass: HomeAssistant, setup_integration) -> None:
+    from custom_components.timelines.engine import EVENT_GATE_RELEASED
+
+    released = async_capture_events(hass, EVENT_GATE_RELEASED)
+    await _make(
+        hass,
+        duration_ms=1000,
+        markers=[{"id": "hint", "name": "Hint 1", "at_ms": 0}],
+        gates=[{"id": "g", "name": "Keypad", "at_ms": 100, "timeout_ms": 800, "on_timeout": "jump", "timeout_marker": "hint"}],
+    )
+    await _call(hass, "media_player", "media_play")
+    await _wait_for(lambda: hass.states.get(ENTITY).attributes["waiting"])
+    await asyncio.sleep(0.3)
+    await _call(hass, "media_player", "media_pause")
+    attrs = hass.states.get(ENTITY).attributes
+    assert attrs["gate_timeout"] == 0.8
+    assert attrs["gate_on_timeout"] == "jump"
+    assert attrs["gate_timeout_marker"] == "Hint 1"
+    left = attrs["gate_timeout_remaining"]
+    assert 0.3 <= left <= 0.55
+    await asyncio.sleep(0.6)  # paused: the countdown does not run
+    assert hass.states.get(ENTITY).attributes["gate_timeout_remaining"] == left
+    await _call(hass, "media_player", "media_play")
+    await _wait_for(lambda: released)
+    assert released[0].data["how"] == "timeout_jump"
+    await _call(hass, "media_player", "media_stop")

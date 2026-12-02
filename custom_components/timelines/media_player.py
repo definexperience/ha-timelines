@@ -181,6 +181,13 @@ class TimelineEntity(MediaPlayerEntity, RestoreEntity):
             "loop_count": self._player.loop_count,
             "game_clock_remaining": None if game is None else round(game / 1000),
             "markers": [m["name"] for m in self._player.markers],
+            # Gate timeout while waiting: seconds left, total, and what happens then.
+            "gate_timeout": gate["timeout_ms"] / 1000 if gate and gate.get("timeout_ms") else None,
+            "gate_timeout_remaining": None if (left := self._player.gate_timeout_left_ms) is None else round(left / 1000, 1),
+            "gate_on_timeout": gate["on_timeout"] if gate and gate.get("timeout_ms") else None,
+            "gate_timeout_marker": next(
+                (m["name"] for m in self._player.markers if gate and m["id"] == gate.get("timeout_marker")), None
+            ),
             "last_error": self._player.last_error,
         }
 

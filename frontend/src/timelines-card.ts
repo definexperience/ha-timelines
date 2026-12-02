@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { gameLeft } from "./model";
+import { countdown, gameLeft, gateLeft, timeoutThen } from "./model";
 import type { HassEntity, HomeAssistant } from "./types";
 
 interface CardConfig {
@@ -98,6 +98,17 @@ export class TimelinesCard extends LitElement {
     return Math.min(pos, Number(e.attributes.media_duration ?? pos));
   }
 
+  private _timeout(e: HassEntity) {
+    const left = gateLeft(e);
+    const total = Number(e.attributes.gate_timeout ?? 0);
+    if (left == null || !total) return nothing;
+    const pct = Math.max(0, Math.min(100, (left / total) * 100));
+    return html`<div class="timeout" aria-label="Gate times out in ${countdown(left)}">
+      <span class="timeout-text"><b>${countdown(left)}</b> then ${timeoutThen(e.attributes)}</span>
+      <div class="timeout-bar"><div style="width:${pct}%"></div></div>
+    </div>`;
+  }
+
   private async _call(domain: string, service: string, confirmText?: string) {
     if (!this.hass || !this._config) return;
     if (confirmText && !confirm(confirmText)) return;
@@ -144,6 +155,7 @@ export class TimelinesCard extends LitElement {
                 <div class="grow">
                   <div class="gate-title">Waiting at gate</div>
                   <div class="gate-name">${e.attributes.waiting_for}</div>
+                  ${this._timeout(e)}
                 </div>
                 <button class="go" @click=${() => this._call("timelines", "release_gate")}>Go</button>
               </div>`
@@ -189,6 +201,11 @@ export class TimelinesCard extends LitElement {
     }
     .gate-title { font-size: 12px; color: var(--secondary-text-color); }
     .gate-name { font-weight: 600; }
+    .timeout { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+    .timeout-text { font-size: 12.5px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+    .timeout-text b { color: var(--primary-text-color); }
+    .timeout-bar { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--warning-color, #ffa600) 25%, transparent); overflow: hidden; }
+    .timeout-bar div { height: 100%; background: var(--warning-color, #ffa600); }
     .now { font-size: 14px; color: var(--secondary-text-color); min-height: 20px; }
     .now b { color: var(--primary-text-color); font-weight: 500; }
     .progress { height: 8px; border-radius: 4px; background: var(--divider-color); overflow: hidden; }

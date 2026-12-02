@@ -6,7 +6,10 @@ import {
   clamp,
   describeAction,
   fmt,
+  countdown,
   gameLeft,
+  gateLeft,
+  timeoutThen,
   newId,
   snapMs,
   toList,
@@ -597,7 +600,11 @@ export class TimelineEditor extends LitElement {
         <button @click=${() => this._call("timelines", "reset")}>Reset room</button>
         ${waiting ? html`<button class="go" @click=${() => this._call("timelines", "release_gate")}>Go</button>` : nothing}
         <span class="mono pos">${fmt(this._positionMs())} / ${fmt(t.duration_ms, false)}</span>
-        ${waiting ? html`<span class="chip waiting">Waiting: ${e?.attributes.waiting_for}</span>` : nothing}
+        ${waiting
+          ? html`<span class="chip waiting">Waiting: ${e?.attributes.waiting_for}${gateLeft(e) != null
+              ? html` · ${countdown(gateLeft(e)!)} then ${timeoutThen(e!.attributes)}`
+              : nothing}</span>`
+          : nothing}
         ${gameLeft(e) != null ? html`<span class="mono">Game clock ${fmt(gameLeft(e)! * 1000, false)}</span>` : nothing}
         <span class="spacer"></span>
         <label class="field">Snap
@@ -728,13 +735,19 @@ export class TimelineEditor extends LitElement {
           ${t.gates.map((g) => {
             const sel = this._sel?.kind === "gate" && this._sel.id === g.id;
             const isWaiting = this._entity?.attributes.waiting_for === g.name && this._entity?.attributes.waiting;
+            const left = isWaiting ? gateLeft(this._entity) : null;
+            const timer =
+              left != null ? countdown(left) : g.timeout_ms != null ? countdown(g.timeout_ms / 1000) : null;
             return html`
               <div class="gate-line ${isWaiting ? "waiting" : ""}" style="left:${this._x(g.at_ms)}px"></div>
               <div class="gate-tag ${sel ? "selected" : ""} ${isWaiting ? "waiting" : ""}" role="button" tabindex="0"
                 aria-label="Gate ${g.name} at ${fmt(g.at_ms)}" style="left:${this._x(g.at_ms)}px"
                 @pointerdown=${(ev: PointerEvent) => this._down(ev, { kind: "gate", id: g.id, mode: "move", orig: g.at_ms })}
                 @keydown=${(ev: KeyboardEvent) => ev.key === "Enter" && (this._sel = { kind: "gate", id: g.id })}>
-                Wait: ${g.name}
+                Wait: ${g.name}${timer
+                  ? html`<span class="gate-timer ${left != null ? "running" : ""}" title=${left != null ? "Time left before this gate times out" : "Timeout"}>
+                      <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path fill="currentColor" d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16m0-18a10 10 0 1 1 0 20 10 10 0 0 1 0-20m.5 5v5.25l4.5 2.67-.75 1.23L11 13V7z"/></svg>${timer}</span>`
+                  : nothing}
               </div>`;
           })}
           ${this._entity ? html`<div class="playhead" style="left:${pos}px"></div>` : nothing}
@@ -1122,6 +1135,8 @@ export class TimelineEditor extends LitElement {
       border: 1px solid var(--warning-color, #ffa600);
     }
     .gate-tag.selected { outline: 2px solid var(--primary-text-color); }
+    .gate-timer { margin-left: 6px; display: inline-flex; align-items: center; gap: 2px; font-weight: 500; opacity: 0.8; font-variant-numeric: tabular-nums; }
+    .gate-timer.running { opacity: 1; font-weight: 700; }
     .gate-tag.waiting, .gate-line.waiting { animation: pulse 1.2s ease-in-out infinite; }
     .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--primary-color); z-index: 5; }
     .playhead::before {

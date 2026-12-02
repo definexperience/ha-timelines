@@ -119,3 +119,26 @@ export const gameLeft = (e: { attributes: Record<string, any>; last_updated?: st
   const since = (Date.now() - new Date(e!.last_updated ?? Date.now()).getTime()) / 1000;
   return Math.max(0, left - since);
 };
+
+/** Seconds left before the waiting gate times out (counted down locally), or null. */
+export const gateLeft = (e: { attributes: Record<string, any>; last_updated?: string } | undefined): number | null => {
+  const left = e?.attributes.gate_timeout_remaining;
+  if (left == null) return null;
+  if (e!.attributes.timeline_state !== "playing") return left;
+  const since = (Date.now() - new Date(e!.last_updated ?? Date.now()).getTime()) / 1000;
+  return Math.max(0, left - since);
+};
+
+/** "0:42", rounded up so it reaches 0:00 exactly when the gate times out. */
+export const countdown = (seconds: number) => {
+  const s = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+/** What a gate does when its timeout runs out, in a few words. */
+export const timeoutThen = (attrs: Record<string, any>) =>
+  attrs.gate_on_timeout === "jump"
+    ? `jumps to ${attrs.gate_timeout_marker ?? "a marker"}`
+    : attrs.gate_on_timeout === "stop"
+      ? "stops the show"
+      : "continues";
