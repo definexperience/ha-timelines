@@ -57,11 +57,13 @@ Each timeline is `media_player.timeline_<id>`:
 | What | How |
 | --- | --- |
 | Play / pause / stop | `media_player.media_play`, `media_pause`, `media_stop` (a second Play while playing is ignored) |
-| Pass a gate by hand | `timelines.release_gate` |
+| Pass a gate by hand | `timelines.release_gate`, or Play while the timeline waits at a gate |
 | Make the room ready | `timelines.reset` (runs the Reset lane, or restores the pre-show state) |
 | Loop | `timelines.set_loop` or `media_player.repeat_set` |
 
-Attributes: `waiting`, `waiting_for`, `current_cue`, `loop_iteration`, `game_clock_remaining`, `last_error`.
+While a gate waits, the entity shows **paused** so media cards stop their progress bar; `timeline_state` still says `playing`.
+
+Attributes: `timeline_state` (playing / paused / idle), `waiting`, `waiting_for`, `current_cue`, `loop_iteration`, `game_clock_remaining`, `last_error`.
 Events for automations: `timelines_cue_fired`, `timelines_cue_ended`, `timelines_gate_waiting`, `timelines_gate_released`, `timelines_loop_completed`, `timelines_finished`, `timelines_stopped`, `timelines_reset`, `timelines_game_clock_expired`.
 
 ## License

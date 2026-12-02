@@ -103,7 +103,16 @@ class TimelineEntity(MediaPlayerEntity):
         return f"Timeline {self._player.timeline['name']}"
 
     @property
+    def _at_gate(self) -> bool:
+        """Running, but held at a gate."""
+        return self._player.state == STATE_PLAYING and self._player.waiting_gate is not None
+
+    @property
     def state(self) -> MediaPlayerState:
+        # Waiting at a gate shows as paused, so media cards stop the progress bar.
+        # Play then releases the gate (same as Go).
+        if self._at_gate:
+            return MediaPlayerState.PAUSED
         if self._player.state == STATE_PLAYING:
             return MediaPlayerState.PLAYING
         if self._player.state == STATE_PAUSED:
@@ -136,6 +145,8 @@ class TimelineEntity(MediaPlayerEntity):
         game = self._player.game_clock_ms
         return {
             "timeline_id": self._player.timeline_id,
+            # The engine's own state: still "playing" while waiting at a gate.
+            "timeline_state": self._player.state,
             "waiting": gate is not None,
             "waiting_for": gate["name"] if gate else None,
             "current_cue": self._player.current_cue,
@@ -148,6 +159,9 @@ class TimelineEntity(MediaPlayerEntity):
     # -------------------------------------------------------------- controls
 
     async def async_media_play(self) -> None:
+        if self._at_gate:
+            self._player.async_release_gate("Play")
+            return
         try:
             await self._player.async_play()
         except TimelineCompileError as err:

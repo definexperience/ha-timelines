@@ -262,3 +262,41 @@ async def test_entity_follows_create_and_delete(hass: HomeAssistant, setup_integ
     assert (await client.receive_json())["success"]
     await hass.async_block_till_done()
     assert hass.states.get("media_player.timeline_porch") is None
+
+
+async def test_waiting_shows_paused_and_play_releases(hass: HomeAssistant, setup_integration) -> None:
+    released = async_capture_events(hass, EVENT_GATE_RELEASED)
+    waiting = async_capture_events(hass, EVENT_GATE_WAITING)
+    await _make(
+        hass,
+        duration_ms=500,
+        gates=[
+            {"id": "g1", "name": "First", "at_ms": 100},
+            {"id": "g2", "name": "Second", "at_ms": 200},
+        ],
+    )
+    await _call(hass, "media_player", "media_play")
+    await _wait_for(lambda: len(waiting) == 1)
+    await hass.async_block_till_done()
+    state = hass.states.get(ENTITY)
+    assert state.state == "paused"  # media cards stop the progress bar
+    assert state.attributes["timeline_state"] == "playing"
+    assert state.attributes["waiting"] is True
+
+    # Play at a gate = Go.
+    await _call(hass, "media_player", "media_play")
+    await _wait_for(lambda: len(released) == 1)
+    assert released[0].data["how"] == "Play"
+
+    # A real pause at the next gate: Play resumes (still waiting), it does not release.
+    await _wait_for(lambda: len(waiting) == 2)
+    await _call(hass, "media_player", "media_pause")
+    assert hass.states.get(ENTITY).attributes["timeline_state"] == "paused"
+    await _call(hass, "media_player", "media_play")
+    await asyncio.sleep(0.1)
+    await hass.async_block_till_done()
+    assert len(released) == 1
+    state = hass.states.get(ENTITY)
+    assert state.state == "paused"
+    assert state.attributes["timeline_state"] == "playing"
+    assert state.attributes["waiting_for"] == "Second"

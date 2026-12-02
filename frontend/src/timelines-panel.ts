@@ -33,7 +33,7 @@ export class TimelinesPanel extends LitElement {
     super.connectedCallback();
     // Redraw positions smoothly and refresh open run logs.
     this._ticker = window.setInterval(() => {
-      if (this._timelines.some((t) => this._entity(t)?.state === "playing")) this.requestUpdate();
+      if (this._timelines.some((t) => this._entity(t)?.attributes.timeline_state === "playing")) this.requestUpdate();
     }, 200);
     this._logPoll = window.setInterval(() => void this._pollLogs(), 1000);
   }
@@ -88,7 +88,7 @@ export class TimelinesPanel extends LitElement {
   private _position(e: HassEntity | undefined): number {
     if (!e) return 0;
     let pos = Number(e.attributes.media_position ?? 0);
-    if (e.state === "playing" && !e.attributes.waiting && e.attributes.media_position_updated_at) {
+    if (e.attributes.timeline_state === "playing" && !e.attributes.waiting && e.attributes.media_position_updated_at) {
       pos += (Date.now() - new Date(e.attributes.media_position_updated_at).getTime()) / 1000;
     }
     return Math.min(pos, Number(e.attributes.media_duration ?? pos));
@@ -217,7 +217,8 @@ export class TimelinesPanel extends LitElement {
 
   private _renderTimeline(t: TimelineSummary) {
     const e = this._entity(t);
-    const st = e?.state ?? "unavailable";
+    // timeline_state is the engine's state; the entity shows "paused" while a gate waits.
+    const st = e?.attributes.timeline_state ?? e?.state ?? "unavailable";
     const playing = st === "playing";
     const waiting = !!e?.attributes.waiting;
     const pos = this._position(e);

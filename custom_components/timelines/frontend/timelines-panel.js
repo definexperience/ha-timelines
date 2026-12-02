@@ -2364,7 +2364,7 @@ let D = class extends Te {
   }
   connectedCallback() {
     super.connectedCallback(), this._ticker = window.setInterval(() => {
-      this._timelines.some((t) => this._entity(t)?.state === "playing") && this.requestUpdate();
+      this._timelines.some((t) => this._entity(t)?.attributes.timeline_state === "playing") && this.requestUpdate();
     }, 200), this._logPoll = window.setInterval(() => void this._pollLogs(), 1e3);
   }
   disconnectedCallback() {
@@ -2402,7 +2402,7 @@ let D = class extends Te {
   _position(t) {
     if (!t) return 0;
     let i = Number(t.attributes.media_position ?? 0);
-    return t.state === "playing" && !t.attributes.waiting && t.attributes.media_position_updated_at && (i += (Date.now() - new Date(t.attributes.media_position_updated_at).getTime()) / 1e3), Math.min(i, Number(t.attributes.media_duration ?? i));
+    return t.attributes.timeline_state === "playing" && !t.attributes.waiting && t.attributes.media_position_updated_at && (i += (Date.now() - new Date(t.attributes.media_position_updated_at).getTime()) / 1e3), Math.min(i, Number(t.attributes.media_duration ?? i));
   }
   _fmt(t, i = !1) {
     const o = Math.max(0, t), l = Math.floor(o / 60), r = o - l * 60, a = i ? r.toFixed(1).padStart(4, "0") : String(Math.floor(r)).padStart(2, "0");
@@ -2497,7 +2497,7 @@ let D = class extends Te {
     `;
   }
   _renderTimeline(t) {
-    const i = this._entity(t), o = i?.state ?? "unavailable", l = o === "playing", r = !!i?.attributes.waiting, a = this._position(i), s = t.duration_ms / 1e3, f = s ? Math.min(100, a / s * 100) : 0, _ = i?.attributes.game_clock_remaining, u = r ? "waiting" : o, h = !!this._logOpen[t.id];
+    const i = this._entity(t), o = i?.attributes.timeline_state ?? i?.state ?? "unavailable", l = o === "playing", r = !!i?.attributes.waiting, a = this._position(i), s = t.duration_ms / 1e3, f = s ? Math.min(100, a / s * 100) : 0, _ = i?.attributes.game_clock_remaining, u = r ? "waiting" : o, h = !!this._logOpen[t.id];
     return F`
       <section class="card">
         <div class="row">
