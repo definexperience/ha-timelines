@@ -53,6 +53,8 @@ LANE_SCHEMA = vol.Schema(
         vol.Required("id"): ITEM_ID,
         vol.Required("name"): NAME,
         vol.Optional("muted", default=False): bool,
+        # Moves every cue on the lane; negative fires early to make up for slow devices.
+        vol.Optional("offset_ms", default=0): vol.All(vol.Coerce(int), vol.Range(min=-5000, max=5000)),
         vol.Optional("cues", default=list): [CUE_SCHEMA],
     }
 )
@@ -69,6 +71,21 @@ GATE_SCHEMA = vol.Schema(
     }
 )
 
+MARKER_SCHEMA = vol.Schema(
+    {vol.Required("id"): ITEM_ID, vol.Required("name"): NAME, vol.Required("at_ms"): TIME_MS}
+)
+
+# A cue on the game clock: fires when that much game time is left ("10 minutes left").
+CLOCK_CUE_SCHEMA = vol.Schema(
+    {
+        vol.Required("id"): ITEM_ID,
+        vol.Required("name"): NAME,
+        vol.Required("remaining_ms"): TIME_MS,
+        vol.Optional("action", default=list): ACTIONS,
+        vol.Optional("enabled", default=True): bool,
+    }
+)
+
 SETTINGS_SCHEMA = vol.Schema(
     {
         vol.Optional("loop", default=dict): vol.Schema(
@@ -78,6 +95,9 @@ SETTINGS_SCHEMA = vol.Schema(
                 vol.Optional("count", default=None): vol.Any(
                     None, vol.All(vol.Coerce(int), vol.Range(min=1))
                 ),
+                # Optional loop region; without it the whole timeline loops.
+                vol.Optional("start_ms"): vol.Any(None, TIME_MS),
+                vol.Optional("end_ms"): vol.Any(None, TIME_MS),
             }
         ),
         vol.Optional("reset", default=dict): vol.Schema(
@@ -88,6 +108,8 @@ SETTINGS_SCHEMA = vol.Schema(
         ),
         vol.Optional("game_clock_ms", default=None): vol.Any(None, LENGTH_MS),
         vol.Optional("on_restart", default="paused"): vol.In(RESTART_MODES),
+        # What a seek does with skipped cues by default: chase (true) or fire nothing.
+        vol.Optional("seek_chase", default=True): bool,
     }
 )
 
@@ -113,6 +135,21 @@ def _check_inside(timeline: dict[str, Any]) -> dict[str, Any]:
         claim(gate["id"])
         if gate["at_ms"] >= duration:
             raise vol.Invalid(f"gate {gate['id']} is past the end of the timeline")
+    for marker in timeline["markers"]:
+        claim(marker["id"])
+        if marker["at_ms"] >= duration:
+            raise vol.Invalid(f"marker {marker['id']} is past the end of the timeline")
+    game = timeline["settings"]["game_clock_ms"]
+    for cue in timeline["clock_cues"]:
+        claim(cue["id"])
+        if game is None or cue["remaining_ms"] >= game:
+            raise vol.Invalid(f"game clock cue {cue['id']} needs a game clock longer than its time")
+    loop = timeline["settings"]["loop"]
+    start, end = loop.get("start_ms"), loop.get("end_ms")
+    if (start is None) != (end is None):
+        raise vol.Invalid("a loop region needs both a start and an end")
+    if start is not None and not start < end <= duration:
+        raise vol.Invalid("the loop region must start before it ends, inside the timeline")
     return timeline
 
 
@@ -124,6 +161,8 @@ TIMELINE_SCHEMA = vol.All(
             vol.Optional("duration_ms", default=DEFAULT_DURATION_MS): LENGTH_MS,
             vol.Optional("lanes", default=list): [LANE_SCHEMA],
             vol.Optional("gates", default=list): [GATE_SCHEMA],
+            vol.Optional("markers", default=list): [MARKER_SCHEMA],
+            vol.Optional("clock_cues", default=list): [CLOCK_CUE_SCHEMA],
             vol.Optional("settings", default=dict): SETTINGS_SCHEMA,
         }
     ),

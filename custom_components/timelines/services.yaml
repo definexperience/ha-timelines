@@ -27,3 +27,28 @@ set_loop:
           min: 1
           max: 1000
           mode: box
+
+seek:
+  target:
+    entity:
+      integration: timelines
+      domain: media_player
+  fields:
+    position:
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 86400
+          step: 0.1
+          unit_of_measurement: s
+          mode: box
+    marker:
+      required: false
+      example: "Act 2"
+      selector:
+        text:
+    chase:
+      required: false
+      selector:
+        boolean:

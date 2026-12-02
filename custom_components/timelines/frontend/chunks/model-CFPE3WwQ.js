@@ -580,7 +580,9 @@ const Ut = 100, Y = (i) => i == null ? [] : Array.isArray(i) ? i : [i], Dt = (i,
 }, It = (i) => [
   ...i.lanes.map((t) => t.id),
   ...i.lanes.flatMap((t) => t.cues.map((e) => e.id)),
-  ...i.gates.map((t) => t.id)
+  ...i.gates.map((t) => t.id),
+  ...(i.markers ?? []).map((t) => t.id),
+  ...(i.clock_cues ?? []).map((t) => t.id)
 ], zt = (i, t = !0) => {
   const e = Math.max(0, i) / 1e3, s = Math.floor(e / 60), r = e - s * 60;
   return `${s}:${t ? r.toFixed(1).padStart(4, "0") : String(Math.floor(r)).padStart(2, "0")}`;

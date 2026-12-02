@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "timelines"
-VERSION = "0.1.0"  # keep in step with manifest.json
+VERSION = "0.2.0-beta.1"  # keep in step with manifest.json
 
 STORAGE_KEY = DOMAIN
 STORAGE_VERSION = 1

@@ -45,6 +45,7 @@ EVENT_FINISHED = "timelines_finished"
 EVENT_STOPPED = "timelines_stopped"
 EVENT_RESET = "timelines_reset"
 EVENT_GAME_CLOCK_EXPIRED = "timelines_game_clock_expired"
+EVENT_SEEK = "timelines_seek"
 
 # Events at the same moment: a cue that ends there ends first, then a gate
 # holds, then cues that start there fire (after the gate is passed).
@@ -66,6 +67,13 @@ class _Event:
     kind: str = field(compare=False)
     item: dict[str, Any] = field(compare=False)
     script: Script | None = field(compare=False, default=None)
+    lane: str | None = field(compare=False, default=None)
+
+
+@dataclass
+class _ClockCue:
+    item: dict[str, Any]
+    script: Script | None
 
 
 class TimelinePlayer:
@@ -82,6 +90,10 @@ class TimelinePlayer:
         self.run_log: deque[dict[str, Any]] = deque(maxlen=RUN_LOG_SIZE)
 
         self._events: list[_Event] = []
+        self._cue_scripts: dict[str, tuple[Script | None, Script | None]] = {}
+        self._clock_cues: list[_ClockCue] = []
+        self._clock_fired: set[str] = set()
+        self._clock_handles: list[asyncio.TimerHandle] = []
         self._scripts: list[Script] = []
         self._reset_script: Script | None = None
         self._entities: set[str] = set()
@@ -126,6 +138,29 @@ class TimelinePlayer:
     @property
     def loop_count(self) -> int | None:
         return self.timeline["settings"]["loop"]["count"]
+
+    @property
+    def loop_region(self) -> tuple[int, int]:
+        """The part that loops: a region when one is set, else the whole timeline."""
+        loop = self._active["settings"]["loop"]
+        start = loop.get("start_ms")
+        end = loop.get("end_ms")
+        if start is not None and end is not None:
+            return start, end
+        return 0, self.duration_ms
+
+    def _loop_end(self) -> int | None:
+        """Where the playhead jumps back, or None when not looping (any more)."""
+        if not self.loop_enabled:
+            return None
+        count = self.loop_count
+        if count is not None and self.iteration >= count:
+            return None
+        return self.loop_region[1]
+
+    @property
+    def markers(self) -> list[dict[str, Any]]:
+        return self.timeline.get("markers", [])
 
     @property
     def position_ms(self) -> int:
@@ -211,20 +246,26 @@ class TimelinePlayer:
             return
         await self._async_stop_scripts()
         self._scripts, self._entities = [], set()
+        self._cue_scripts = {}
         events: list[_Event] = []
+        duration = self.timeline["duration_ms"]
         for lane in self.timeline["lanes"]:
             if lane["muted"]:
                 continue
+            # A lane's offset moves all its cues; negative fires early for slow devices.
+            offset = lane.get("offset_ms", 0)
             for cue in lane["cues"]:
                 if not cue["enabled"]:
                     continue
                 start = await self._async_script(cue.get("action"), cue["name"])
-                events.append(_Event(cue["start_ms"], _ORDER_CUE_START, "cue_start", cue, start))
+                end = None
+                at = min(max(cue["start_ms"] + offset, 0), duration)
+                events.append(_Event(at, _ORDER_CUE_START, "cue_start", cue, start, lane["id"]))
                 if "duration_ms" in cue:
                     end = await self._async_script(cue.get("end_action"), f"{cue['name']} (end)")
-                    events.append(
-                        _Event(cue["start_ms"] + cue["duration_ms"], _ORDER_CUE_END, "cue_end", cue, end)
-                    )
+                    end_at = min(max(cue["start_ms"] + cue["duration_ms"] + offset, 0), duration)
+                    events.append(_Event(end_at, _ORDER_CUE_END, "cue_end", cue, end, lane["id"]))
+                self._cue_scripts[cue["id"]] = (start, end)
         for gate in self.timeline["gates"]:
             triggers = gate["triggers"]
             if triggers:
@@ -236,6 +277,11 @@ class TimelinePlayer:
                     raise TimelineCompileError(f"Gate {gate['name']}: {err}") from err
             events.append(_Event(gate["at_ms"], _ORDER_GATE, "gate", {**gate, "triggers": triggers}))
         events.sort()
+        self._clock_cues = [
+            _ClockCue(cue, await self._async_script(cue.get("action"), cue["name"]))
+            for cue in self.timeline.get("clock_cues", [])
+            if cue["enabled"]
+        ]
         self._reset_script = await self._async_script(
             self.timeline["settings"]["reset"]["actions"], "Reset"
         )
@@ -270,6 +316,7 @@ class TimelinePlayer:
         self.iteration = 1
         self.current_cue = None
         self.waiting_gate = None
+        self._clock_fired = set()
         game_ms = self.timeline["settings"]["game_clock_ms"]
         self._game_left_ms = game_ms
         self._start_runner(0)
@@ -343,9 +390,67 @@ class TimelinePlayer:
     @callback
     def async_set_loop(self, enabled: bool, count: int | None = None) -> None:
         """Change looping until the timeline is next saved (runtime only)."""
-        settings = self.timeline["settings"]
-        settings["loop"] = {"enabled": enabled, "count": count}
+        self.timeline["settings"]["loop"].update(enabled=enabled, count=count)
         self._notify()
+
+    def marker_position(self, marker: str) -> int | None:
+        """Position of a marker given by id or name."""
+        for item in self.markers:
+            if marker in (item["id"], item["name"]):
+                return item["at_ms"]
+        return None
+
+    async def async_seek(self, position_ms: int, *, chase: bool | None = None) -> None:
+        """Move the playhead. Chase: per lane, apply the cue that would be active there.
+
+        Playing shows keep playing from the new position; a stopped show becomes
+        paused there, so Play continues from that point. The game clock is not changed.
+        """
+        if chase is None:
+            chase = self.timeline["settings"].get("seek_chase", True)
+        if self.state == STATE_IDLE:
+            await self.async_compile()
+            self.last_error = None
+            self._context = Context()
+            self._snapshot = [s for e in sorted(self._entities) if (s := self.hass.states.get(e))]
+            self.iteration = 1
+            self._clock_fired = set()
+            self._game_left_ms = self.timeline["settings"]["game_clock_ms"]
+            self.state = STATE_PAUSED
+        was_playing = self.state == STATE_PLAYING
+        if was_playing:
+            await self._cancel_runner()
+        position = int(min(max(position_ms, 0), self.duration_ms - 1))
+        self.waiting_gate = None
+        self._release.clear()
+        self._index = self._index_at(position)
+        before = [e for e in self._events[: self._index] if e.kind == "cue_start"]
+        self.current_cue = before[-1].item["name"] if before else None
+        if chase:
+            self._chase(position)
+        self._paused_pos_ms = position
+        self._log("seek", f"Seek to {position / 1000:.1f} s" + (" (chase)" if chase else ""), at_ms=position)
+        self._fire_event(EVENT_SEEK, position_ms=position, chase=chase)
+        if was_playing:
+            self._start_runner(position)
+        self._notify()
+
+    def _chase(self, position_ms: int) -> None:
+        """For each lane, run the cue that would be active at position_ms (or its end action)."""
+        last: dict[str, _Event] = {}
+        for event in self._events:
+            if event.kind == "cue_start" and event.at_ms < position_ms and event.lane is not None:
+                last[event.lane] = event
+        for event in last.values():
+            cue = event.item
+            start_script, end_script = self._cue_scripts.get(cue["id"], (None, None))
+            ended = "duration_ms" in cue and event.at_ms + cue["duration_ms"] <= position_ms
+            script = end_script if ended and end_script is not None else start_script
+            if script is not None:
+                self.hass.async_create_background_task(
+                    self._async_run_script(_Event(event.at_ms, event.order, event.kind, cue, script)),
+                    f"timelines chase {cue['id']}",
+                )
 
     # ------------------------------------------------------- HA restarts
 
@@ -360,6 +465,7 @@ class TimelinePlayer:
             "waiting_gate": self.waiting_gate["id"] if self.waiting_gate else None,
             "game_left_ms": self.game_clock_ms,
             "current_cue": self.current_cue,
+            "clock_fired": sorted(self._clock_fired),
             "snapshot": [s.as_dict() for s in self._snapshot],
         }
 
@@ -396,6 +502,7 @@ class TimelinePlayer:
         self.iteration = int(data.get("iteration", 1))
         self.current_cue = data.get("current_cue")
         self._game_left_ms = data.get("game_left_ms")
+        self._clock_fired = set(data.get("clock_fired", []))
         self._paused_pos_ms = min(position, self.duration_ms)
         self.state = STATE_PAUSED
         self._log("info", f"HA restarted: paused at {position / 1000:.1f} s", at_ms=position)
@@ -443,12 +550,21 @@ class TimelinePlayer:
                 if not await self._async_wait_gate(self.waiting_gate):
                     return
                 continue
-            if self._index >= len(self._events):
-                await self._sleep_until(self.duration_ms)
-                if not self._loop_or_finish():
-                    return
+            event = self._events[self._index] if self._index < len(self._events) else None
+            loop_end = self._loop_end()
+            # Events before the loop end run first; a cue that ends exactly there ends too.
+            if loop_end is not None and (
+                event is None
+                or event.at_ms > loop_end
+                or (event.at_ms == loop_end and event.kind != "cue_end")
+            ):
+                await self._sleep_until(loop_end)
+                self._loop_back()
                 continue
-            event = self._events[self._index]
+            if event is None:
+                await self._sleep_until(self.duration_ms)
+                self._finish()
+                return
             drift = await self._sleep_until(event.at_ms)
             self._index += 1
             if event.kind == "gate":
@@ -548,17 +664,22 @@ class TimelinePlayer:
         self._fire_event(EVENT_GATE_RELEASED, gate_id=gate["id"], gate_name=gate["name"], how=how)
         self._notify()
 
+    def _index_at(self, position_ms: int) -> int:
+        """Index of the first event at or after position_ms."""
+        return next((i for i, e in enumerate(self._events) if e.at_ms >= position_ms), len(self._events))
+
     @callback
-    def _loop_or_finish(self) -> bool:
-        count = self.loop_count
-        if self.loop_enabled and (count is None or self.iteration < count):
-            self.iteration += 1
-            self._index = 0
-            self._t0 += self.duration_ms / 1000  # keep loops exactly back to back
-            self._log("loop", f"Loop {self.iteration} started", at_ms=0)
-            self._fire_event(EVENT_LOOP_COMPLETED, loop_iteration=self.iteration - 1)
-            self._notify()
-            return True
+    def _loop_back(self) -> None:
+        start, end = self.loop_region
+        self.iteration += 1
+        self._index = self._index_at(start)
+        self._t0 += (end - start) / 1000  # keep loops exactly back to back
+        self._log("loop", f"Loop {self.iteration} started", at_ms=start)
+        self._fire_event(EVENT_LOOP_COMPLETED, loop_iteration=self.iteration - 1)
+        self._notify()
+
+    @callback
+    def _finish(self) -> None:
         self._runner = None
         self._pause_game_clock()
         self.state = STATE_IDLE
@@ -567,7 +688,6 @@ class TimelinePlayer:
         self._log("info", "Show finished", at_ms=self.duration_ms)
         self._fire_event(EVENT_FINISHED, loop_iteration=self.iteration)
         self._notify()
-        return False
 
     # ------------------------------------------------------------ game clock
 
@@ -577,13 +697,39 @@ class TimelinePlayer:
             return
         self._game_started = self.hass.loop.time()
         self._game_handle = self.hass.loop.call_later(left / 1000, self._game_clock_expired)
+        for clock_cue in self._clock_cues:
+            remaining = clock_cue.item["remaining_ms"]
+            if clock_cue.item["id"] in self._clock_fired or remaining > left:
+                continue
+            self._clock_handles.append(
+                self.hass.loop.call_later((left - remaining) / 1000, self._fire_clock_cue, clock_cue)
+            )
 
     def _pause_game_clock(self) -> None:
+        for handle in self._clock_handles:
+            handle.cancel()
+        self._clock_handles = []
         if self._game_handle is None:
             return
         self._game_left_ms = self.game_clock_ms
         self._game_handle.cancel()
         self._game_handle = None
+
+    @callback
+    def _fire_clock_cue(self, clock_cue: _ClockCue) -> None:
+        cue = clock_cue.item
+        if cue["id"] in self._clock_fired:
+            return
+        self._clock_fired.add(cue["id"])
+        left = cue["remaining_ms"]
+        self._log("cue", f"Game clock cue ({left // 60000}:{left // 1000 % 60:02d} left): {cue['name']}")
+        self._fire_event(EVENT_CUE_FIRED, cue_id=cue["id"], cue_name=cue["name"], game_clock_ms=left)
+        if clock_cue.script is not None:
+            self.hass.async_create_background_task(
+                self._async_run_script(_Event(self.position_ms, _ORDER_CUE_START, "cue_start", cue, clock_cue.script)),
+                f"timelines clock cue {cue['id']}",
+            )
+        self._notify()
 
     @callback
     def _game_clock_expired(self) -> None:

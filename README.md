@@ -6,11 +6,14 @@ Build small shows inside Home Assistant. Place actions on a visual timeline, let
 
 ## Features
 
-- **Visual editor** in the sidebar: lanes, cues and gates on a time ruler. Drag to move, drag an edge to change a cue's length, snap to 0.1, 0.5 or 1 s, zoom, undo and redo.
+- **Visual editor** in the sidebar: lanes, cues, gates and markers on a time ruler. Drag to move, drag an edge to change a cue's length, select several cues and copy/paste them, snap to 0.1, 0.5 or 1 s, zoom, undo and redo.
 - **Cues run any Home Assistant action**, edited with Home Assistant's own action editor (or YAML). A cue can have a length with an end action, for example "red alarm for 6 seconds, then back to blue".
 - **Gates** hold the show until any Home Assistant trigger fires, someone presses **Go**, or an optional timeout runs out.
-- **Loop** the whole timeline a number of times or forever.
-- **Game clock**: a countdown that keeps running while gates wait.
+- **Loop** the whole timeline or just a region, a number of times or forever.
+- **Seek and markers**: click the ruler or jump to a named marker; skipped cues either *chase* (each lane gets the state it would have there) or don't run.
+- **Game clock**: a countdown that keeps running while gates wait, with its own cues ("10 minutes left").
+- **Delay offset per lane**, to line up slow devices (Zigbee) with fast ones.
+- **Timelines can play other timelines**; a timeline can never end up playing itself.
 - **Reset room**: run a list of reset actions, or put everything back the way it was before the show.
 - **Each timeline is a `media_player` entity**, so automations, scripts, voice and media cards can play, pause and stop it.
 - **Dashboard card** for the game master: progress, current cue, the gate it is waiting at with a big Go button, and the game time left.
@@ -63,12 +66,17 @@ Each timeline is `media_player.timeline_<id>`.
 | Pass a gate by hand | `timelines.release_gate`, or Play while the timeline waits at a gate |
 | Make the room ready | `timelines.reset` (runs the reset actions, or restores the pre-show state) |
 | Loop | `timelines.set_loop` or `media_player.repeat_set` |
+| Jump | `timelines.seek` with `position` (seconds) or `marker` (name), and `chase: true/false`; or `media_player.media_seek` |
 
 While a gate waits, the entity shows **paused** so media cards stop their progress bar; the `timeline_state` attribute still says `playing`.
 
-**Attributes:** `timeline_state` (playing / paused / idle), `waiting`, `waiting_for`, `current_cue`, `loop_iteration`, `game_clock_remaining` (seconds), `last_error`.
+**Attributes:** `timeline_state` (playing / paused / idle), `waiting`, `waiting_for`, `current_cue`, `loop_iteration`, `game_clock_remaining` (seconds), `markers`, `last_error`.
 
-**Events:** `timelines_cue_fired`, `timelines_cue_ended`, `timelines_gate_waiting`, `timelines_gate_released`, `timelines_loop_completed`, `timelines_finished`, `timelines_stopped`, `timelines_reset`, `timelines_game_clock_expired`. Each carries `timeline_id`; cue and gate events also carry their name.
+**Seek on a stopped timeline** makes it paused at that point, so Play continues from there. **Chase** runs, per lane, the cue that would be active at the new position (or the end action of the last finished one); with chase off, skipped cues don't run.
+
+**Playing another timeline:** a cue can call `media_player.media_play` (or any Timelines service) on another timeline's entity. Saving is refused when that would make a timeline play itself, directly or through others.
+
+**Events:** `timelines_seek`, `timelines_cue_fired` (game-clock cues carry `game_clock_ms`), `timelines_cue_ended`, `timelines_gate_waiting`, `timelines_gate_released`, `timelines_loop_completed`, `timelines_finished`, `timelines_stopped`, `timelines_reset`, `timelines_game_clock_expired`. Each carries `timeline_id`; cue and gate events also carry their name.
 
 Example: flash a hint light when a game runs out of time.
 
@@ -93,7 +101,7 @@ Cues are scheduled on Home Assistant's own clock and their actions run in the ba
 ## Limits in this version
 
 - Positions snap to 100 ms at the finest.
-- Seeking (jumping to a point), markers, copy and paste of cues, jumps, and nested timelines are planned for later versions.
+- Jump items on the timeline (and "jump to a marker" as a gate's timeout action) are planned for v0.3.
 - The editor uses Home Assistant's own action and trigger editors. They are not an official API for custom integrations; if a Home Assistant update breaks them, the editor falls back to YAML until Timelines is updated.
 
 ## Development

@@ -17,7 +17,23 @@ export interface Lane {
   id: string;
   name: string;
   muted: boolean;
+  offset_ms?: number;
   cues: Cue[];
+}
+
+export interface Marker {
+  id: string;
+  name: string;
+  at_ms: number;
+}
+
+/** A cue on the game clock: fires when remaining_ms of game time is left. */
+export interface ClockCue {
+  id: string;
+  name: string;
+  remaining_ms: number;
+  action: ActionConfig | ActionConfig[];
+  enabled: boolean;
 }
 
 export interface Gate {
@@ -30,10 +46,11 @@ export interface Gate {
 }
 
 export interface Settings {
-  loop: { enabled: boolean; count: number | null };
+  loop: { enabled: boolean; count: number | null; start_ms?: number | null; end_ms?: number | null };
   reset: { mode: "lane" | "restore"; actions: ActionConfig[] };
   game_clock_ms: number | null;
   on_restart: "stopped" | "resume" | "paused";
+  seek_chase: boolean;
 }
 
 export interface Timeline {
@@ -42,6 +59,8 @@ export interface Timeline {
   duration_ms: number;
   lanes: Lane[];
   gates: Gate[];
+  markers: Marker[];
+  clock_cues: ClockCue[];
   settings: Settings;
 }
 
@@ -68,6 +87,8 @@ export const allIds = (t: Timeline): string[] => [
   ...t.lanes.map((l) => l.id),
   ...t.lanes.flatMap((l) => l.cues.map((c) => c.id)),
   ...t.gates.map((g) => g.id),
+  ...(t.markers ?? []).map((m) => m.id),
+  ...(t.clock_cues ?? []).map((c) => c.id),
 ];
 
 export const fmt = (ms: number, tenths = true) => {

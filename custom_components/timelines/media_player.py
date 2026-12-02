@@ -29,6 +29,7 @@ from .manager import SIGNAL_TIMELINE_ADDED, SIGNAL_TIMELINE_REMOVED, TimelineMan
 SERVICE_RESET = "reset"
 SERVICE_RELEASE_GATE = "release_gate"
 SERVICE_SET_LOOP = "set_loop"
+SERVICE_SEEK = "seek"
 
 
 async def async_setup_entry(
@@ -57,6 +58,20 @@ async def async_setup_entry(
         },
         "async_set_loop",
     )
+    platform.async_register_entity_service(
+        SERVICE_SEEK,
+        vol.All(
+            cv.make_entity_service_schema(
+                {
+                    vol.Exclusive("position", "where"): vol.All(vol.Coerce(float), vol.Range(min=0)),
+                    vol.Exclusive("marker", "where"): cv.string,
+                    vol.Optional("chase"): cv.boolean,
+                }
+            ),
+            cv.has_at_least_one_key("position", "marker"),
+        ),
+        "async_seek",
+    )
 
 
 class TimelineEntity(MediaPlayerEntity, RestoreEntity):
@@ -69,6 +84,7 @@ class TimelineEntity(MediaPlayerEntity, RestoreEntity):
         | MediaPlayerEntityFeature.PAUSE
         | MediaPlayerEntityFeature.STOP
         | MediaPlayerEntityFeature.REPEAT_SET
+        | MediaPlayerEntityFeature.SEEK
     )
 
     def __init__(self, player: TimelinePlayer) -> None:
@@ -164,6 +180,7 @@ class TimelineEntity(MediaPlayerEntity, RestoreEntity):
             "loop_iteration": self._player.iteration,
             "loop_count": self._player.loop_count,
             "game_clock_remaining": None if game is None else round(game / 1000),
+            "markers": [m["name"] for m in self._player.markers],
             "last_error": self._player.last_error,
         }
 
@@ -196,3 +213,23 @@ class TimelineEntity(MediaPlayerEntity, RestoreEntity):
 
     async def async_set_loop(self, enabled: bool, count: int | None = None) -> None:
         self._player.async_set_loop(enabled, count)
+
+    async def async_media_seek(self, position: float) -> None:
+        await self._seek(int(position * 1000), None)
+
+    async def async_seek(
+        self, position: float | None = None, marker: str | None = None, chase: bool | None = None
+    ) -> None:
+        if marker is not None:
+            at = self._player.marker_position(marker)
+            if at is None:
+                raise HomeAssistantError(f"No marker called {marker}")
+            await self._seek(at, chase)
+        else:
+            await self._seek(int((position or 0) * 1000), chase)
+
+    async def _seek(self, position_ms: int, chase: bool | None) -> None:
+        try:
+            await self._player.async_seek(position_ms, chase=chase)
+        except TimelineCompileError as err:
+            raise HomeAssistantError(f"Timeline cannot play: {err}") from err

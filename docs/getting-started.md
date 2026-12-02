@@ -55,6 +55,15 @@ Alternatively choose *Restore everything to how it was before play*: Timelines r
 1. In **Timeline settings**, tick **Game clock** and set the game time, for example 60 minutes. It counts down while the show plays, also while a gate waits, and fires the `timelines_game_clock_expired` event at zero.
 2. On a dashboard, add the **Timeline** card and pick your timeline. The game master gets the progress, the gate the show waits at with a big **Go** button, the time left, and Play / Pause, Stop and Reset room.
 
+## 8. Markers, seeking and loops
+
+- **+ Marker** puts a named marker at the playhead, for example **Act 2**. Double-click it (or use **Go to marker**) to jump there; automations can do the same with `timelines.seek` and `marker: Act 2`.
+- **Click the ruler** to move the playhead. **On seek** in the toolbar decides what happens to the cues you skip: *Chase* gives each lane the state it would have at that point (lights the right colour, doors locked or open); *Fire nothing* just moves the playhead.
+- **Loop only a region**: in Timeline settings, tick *Loop* and *Loop only a region*, then drag the region's edges on the ruler. The show plays up to the region, repeats it, and continues to the end once the loop count is done.
+- **Game clock cues** (Timeline settings → Game clock → + Cue) fire at a game time, for example a warning sound at "10:00 left", regardless of where the playhead is.
+- **Delay offset**: select a lane and set a negative offset (e.g. −80 ms) to fire its cues earlier when its devices are slow.
+- **Several cues at once**: shift-click to select more cues, drag one to move them all, Ctrl+C / Ctrl+V to copy them.
+
 ## Tips
 
 - **Loop**: tick *Loop* in Timeline settings to repeat the show a number of times or forever (handy for ambience and light shows).

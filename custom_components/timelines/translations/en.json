@@ -32,6 +32,24 @@
           "description": "How many times to play in total. Leave empty to loop forever."
         }
       }
+    },
+    "seek": {
+      "name": "Seek",
+      "description": "Moves the playhead to a time or a marker. A stopped timeline becomes paused there.",
+      "fields": {
+        "position": {
+          "name": "Position",
+          "description": "Where to go, in seconds from the start."
+        },
+        "marker": {
+          "name": "Marker",
+          "description": "Or: the name (or id) of a marker to go to."
+        },
+        "chase": {
+          "name": "Chase",
+          "description": "Per lane, apply the cue that would be active at the new position. Off: skipped cues do not run. Default: the timeline's setting."
+        }
+      }
     }
   }
 }

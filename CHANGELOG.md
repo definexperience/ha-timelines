@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0-beta.1
+
+- **Seek**: click the ruler, `timelines.seek` (position or marker) or `media_player.media_seek`. Chase (per lane, the state it would have there) or fire nothing, chosen per seek; the timeline's default is a setting. Seeking a stopped timeline leaves it paused there.
+- **Markers**: named points on the timeline; drag, rename, double-click to jump.
+- **Loop region**: loop part of the timeline N times or forever, then continue to the end.
+- **Game clock cues**: fire at a game time ("10 minutes left"), independent of the playhead; they survive restarts and pauses.
+- **Delay offset per lane** (−5000 to +5000 ms) to line up slow devices.
+- **Nested timelines**: a cue can play another timeline; saving refuses a timeline that would play itself.
+- **Editor**: shift-click multi-select, move several cues at once, Ctrl+C / Ctrl+V, a markers row, loop-region handles on the ruler, lane offset field, game clock cues in the settings.
+
 ## 0.1.0
 
 First stable release: 0.1.0-beta.1 tested in a real game without changes.
