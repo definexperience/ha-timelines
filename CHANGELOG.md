@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0
+
+First stable release: 0.1.0-beta.1 tested in a real game without changes.
+
 ## 0.1.0-beta.1
 
 First beta. Everything planned for v0.1:
