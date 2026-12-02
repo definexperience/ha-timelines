@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { gameLeft } from "./model";
 import type { HassEntity, HomeAssistant } from "./types";
 
 interface CardConfig {
@@ -97,15 +98,6 @@ export class TimelinesCard extends LitElement {
     return Math.min(pos, Number(e.attributes.media_duration ?? pos));
   }
 
-  /** Game clock, counted down locally between state updates while running. */
-  private _game(e: HassEntity): number | null {
-    const left = e.attributes.game_clock_remaining;
-    if (left == null) return null;
-    if (e.attributes.timeline_state !== "playing") return left;
-    const since = (Date.now() - new Date(e.last_updated ?? Date.now()).getTime()) / 1000;
-    return Math.max(0, left - since);
-  }
-
   private async _call(domain: string, service: string, confirmText?: string) {
     if (!this.hass || !this._config) return;
     if (confirmText && !confirm(confirmText)) return;
@@ -128,16 +120,16 @@ export class TimelinesCard extends LitElement {
     const pos = this._position(e);
     const dur = Number(e.attributes.media_duration ?? 0);
     const pct = dur ? Math.min(100, (pos / dur) * 100) : 0;
-    const game = this._config.show_game_clock ? this._game(e) : null;
+    const game = this._config.show_game_clock ? gameLeft(e) : null;
     const name = this._config.name || String(e.attributes.friendly_name ?? "").replace(/^Timeline /, "");
-    const label = waiting ? "Waiting" : tstate === "playing" ? "Playing" : tstate === "paused" ? "Paused" : "Ready";
+    const label = tstate === "paused" ? "Paused" : waiting ? "Waiting" : tstate === "playing" ? "Playing" : "Ready";
     return html`
       <ha-card>
         <div class="pad">
           <div class="top">
             <div class="grow">
               <div class="name">${name}</div>
-              <span class="chip ${waiting ? "waiting" : tstate}">${label}</span>
+              <span class="chip ${tstate === "paused" ? "paused" : waiting ? "waiting" : tstate}">${label}</span>
             </div>
             ${game != null
               ? html`<div class="clock ${game < 60 ? "low" : ""}" aria-label="Game time left">
@@ -225,5 +217,6 @@ if (!window.customCards.some((c) => c.type === "timelines-card")) {
     type: "timelines-card",
     name: "Timeline",
     description: "Play a Timelines show: progress, gate, game clock and controls for the game master.",
+    preview: true,
   });
 }

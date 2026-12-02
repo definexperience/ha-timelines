@@ -6,6 +6,7 @@ import {
   clamp,
   describeAction,
   fmt,
+  gameLeft,
   newId,
   snapMs,
   toList,
@@ -419,9 +420,7 @@ export class TimelineEditor extends LitElement {
         ${waiting ? html`<button class="go" @click=${() => this._call("timelines", "release_gate")}>Go</button>` : nothing}
         <span class="mono pos">${fmt(this._positionMs())} / ${fmt(t.duration_ms, false)}</span>
         ${waiting ? html`<span class="chip waiting">Waiting: ${e?.attributes.waiting_for}</span>` : nothing}
-        ${e?.attributes.game_clock_remaining != null
-          ? html`<span class="mono">Game clock ${fmt(e.attributes.game_clock_remaining * 1000, false)}</span>`
-          : nothing}
+        ${gameLeft(e) != null ? html`<span class="mono">Game clock ${fmt(gameLeft(e)! * 1000, false)}</span>` : nothing}
         <span class="spacer"></span>
         <label class="field">Snap
           <select @change=${(ev: Event) => (this._snap = Number((ev.target as HTMLSelectElement).value))}>

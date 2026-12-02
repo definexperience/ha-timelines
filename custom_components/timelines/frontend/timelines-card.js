@@ -1,6 +1,6 @@
-import { i as g, n as h, r as m, a as _, A as n, b as o, t as f } from "./chunks/state-AzJH_BKj.js";
-var w = Object.defineProperty, v = Object.getOwnPropertyDescriptor, d = (t, e, i, a) => {
-  for (var r = a > 1 ? void 0 : a ? v(e, i) : e, c = t.length - 1, s; c >= 0; c--)
+import { i as g, n as h, r as m, a as f, A as n, b as o, g as _, t as v } from "./chunks/model-7jRX3V8k.js";
+var w = Object.defineProperty, b = Object.getOwnPropertyDescriptor, d = (t, e, i, a) => {
+  for (var r = a > 1 ? void 0 : a ? b(e, i) : e, c = t.length - 1, s; c >= 0; c--)
     (s = t[c]) && (r = (a ? s(e, i, r) : s(r)) || r);
   return a && r && w(e, i, r), r;
 };
@@ -8,7 +8,7 @@ const u = (t) => {
   const e = Math.max(0, Math.round(t)), i = Math.floor(e / 3600), a = Math.floor(e % 3600 / 60), r = String(e % 60).padStart(2, "0");
   return i ? `${i}:${String(a).padStart(2, "0")}:${r}` : `${a}:${r}`;
 };
-let l = class extends _ {
+let l = class extends f {
   constructor() {
     super(...arguments), this._error = "";
   }
@@ -66,14 +66,6 @@ let l = class extends _ {
     let e = Number(t.attributes.media_position ?? 0);
     return t.attributes.timeline_state === "playing" && !t.attributes.waiting && t.attributes.media_position_updated_at && (e += (Date.now() - new Date(t.attributes.media_position_updated_at).getTime()) / 1e3), Math.min(e, Number(t.attributes.media_duration ?? e));
   }
-  /** Game clock, counted down locally between state updates while running. */
-  _game(t) {
-    const e = t.attributes.game_clock_remaining;
-    if (e == null) return null;
-    if (t.attributes.timeline_state !== "playing") return e;
-    const i = (Date.now() - new Date(t.last_updated ?? Date.now()).getTime()) / 1e3;
-    return Math.max(0, e - i);
-  }
   async _call(t, e, i) {
     if (!(!this.hass || !this._config) && !(i && !confirm(i)))
       try {
@@ -87,14 +79,14 @@ let l = class extends _ {
     const t = this._entity;
     if (!t)
       return o`<ha-card><div class="pad warn">Timeline not found: ${this._config.entity}</div></ha-card>`;
-    const e = t.attributes.timeline_state ?? t.state, i = !!t.attributes.waiting, a = this._position(t), r = Number(t.attributes.media_duration ?? 0), c = r ? Math.min(100, a / r * 100) : 0, s = this._config.show_game_clock ? this._game(t) : null, p = this._config.name || String(t.attributes.friendly_name ?? "").replace(/^Timeline /, "");
+    const e = t.attributes.timeline_state ?? t.state, i = !!t.attributes.waiting, a = this._position(t), r = Number(t.attributes.media_duration ?? 0), c = r ? Math.min(100, a / r * 100) : 0, s = this._config.show_game_clock ? _(t) : null, p = this._config.name || String(t.attributes.friendly_name ?? "").replace(/^Timeline /, "");
     return o`
       <ha-card>
         <div class="pad">
           <div class="top">
             <div class="grow">
               <div class="name">${p}</div>
-              <span class="chip ${i ? "waiting" : e}">${i ? "Waiting" : e === "playing" ? "Playing" : e === "paused" ? "Paused" : "Ready"}</span>
+              <span class="chip ${e === "paused" ? "paused" : i ? "waiting" : e}">${e === "paused" ? "Paused" : i ? "Waiting" : e === "playing" ? "Playing" : "Ready"}</span>
             </div>
             ${s != null ? o`<div class="clock ${s < 60 ? "low" : ""}" aria-label="Game time left">
                   <div class="clock-value">${u(s)}</div>
@@ -170,13 +162,14 @@ d([
   m()
 ], l.prototype, "_error", 2);
 l = d([
-  f("timelines-card")
+  v("timelines-card")
 ], l);
 window.customCards = window.customCards ?? [];
 window.customCards.some((t) => t.type === "timelines-card") || window.customCards.push({
   type: "timelines-card",
   name: "Timeline",
-  description: "Play a Timelines show: progress, gate, game clock and controls for the game master."
+  description: "Play a Timelines show: progress, gate, game clock and controls for the game master.",
+  preview: !0
 });
 export {
   l as TimelinesCard

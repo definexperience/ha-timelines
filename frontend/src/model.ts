@@ -88,3 +88,12 @@ export const describeAction = (a: ActionConfig | ActionConfig[] | undefined): st
   if (first.delay) return "delay";
   return Object.keys(first)[0] ?? "action";
 };
+
+/** Game time left in seconds, counted down locally between state updates while running. */
+export const gameLeft = (e: { attributes: Record<string, any>; last_updated?: string } | undefined): number | null => {
+  const left = e?.attributes.game_clock_remaining;
+  if (left == null) return null;
+  if (e!.attributes.timeline_state !== "playing") return left;
+  const since = (Date.now() - new Date(e!.last_updated ?? Date.now()).getTime()) / 1000;
+  return Math.max(0, left - since);
+};

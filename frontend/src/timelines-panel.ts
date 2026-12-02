@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { dump, load } from "js-yaml";
 import { exampleYaml } from "./example";
+import { gameLeft } from "./model";
 import "./timeline-editor";
 import type { TimelineEditor } from "./timeline-editor";
 import type { HassEntity, HomeAssistant, RunLogEntry, TimelineSummary } from "./types";
@@ -261,8 +262,8 @@ export class TimelinesPanel extends LitElement {
     const pos = this._position(e);
     const dur = t.duration_ms / 1000;
     const pct = dur ? Math.min(100, (pos / dur) * 100) : 0;
-    const game = e?.attributes.game_clock_remaining;
-    const label = waiting ? "waiting" : st;
+    const game = gameLeft(e);
+    const label = st === "paused" ? "paused" : waiting ? "waiting" : st;
     const logOpen = !!this._logOpen[t.id];
     return html`
       <section class="card">
