@@ -6,7 +6,7 @@ Build small shows inside Home Assistant. Place actions on a visual timeline, let
 
 ## Features
 
-- **Visual editor** in the sidebar: lanes, cues, gates and markers on a time ruler. Drag to move, drag an edge to change a cue's length, select several cues and copy/paste them, snap to 0.1, 0.5 or 1 s, zoom, undo and redo.
+- **Visual editor** in the sidebar: lanes, cues, gates and markers on a time ruler. Drag to move (also to another lane), drag an edge to change a cue's length, mute a lane with one click, double-click to add cues and markers, select several cues and copy/paste them, snap to 0.1, 0.5 or 1 s, zoom, undo and redo.
 - **Cues run any Home Assistant action**, edited with Home Assistant's own action editor (or YAML). A cue can have a length with an end action, for example "red alarm for 6 seconds, then back to blue".
 - **Gates** hold the show until any Home Assistant trigger fires, someone presses **Go**, or an optional timeout runs out; then the show continues, stops, or jumps to a marker (for example back to a hint).
 - **Loop** the whole timeline or just a region, a number of times or forever.

@@ -42,6 +42,10 @@ interface Drag {
   orig: number; // start_ms / at_ms, or duration_ms when resizing
   /** Other selected cues moving along: cue id -> original start. */
   group?: Record<string, number>;
+  /** Lane of each moving cue when the drag started (cue id -> lane id). */
+  origLanes?: Record<string, string>;
+  /** Lane rows on screen when the drag started, top to bottom. */
+  laneRows?: { id: string; top: number; bottom: number }[];
   moved: boolean;
 }
 
@@ -53,6 +57,10 @@ interface CueRef {
 const LANE_COLORS = ["#f5c451", "#8b9cff", "#4dd0c8", "#e58cf0", "#ff9e7a", "#7fd37f", "#64b5f6", "#f48fb1"];
 const LABEL_W = 168;
 const SNAPS = [100, 500, 1000];
+const VOLUME_ON =
+  "M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z";
+const VOLUME_OFF =
+  "M12,4L9.91,6.09L12,8.18M4.27,3L3,4.27L7.73,9H3V15H7L12,20V13.27L16.25,17.53C15.58,18.04 14.83,18.46 14,18.7V20.77C15.38,20.45 16.63,19.82 17.68,18.96L19.73,21L21,19.73L12,10.73M19,12C19,12.94 18.8,13.82 18.46,14.64L19.97,16.15C20.62,14.91 21,13.5 21,12C21,7.72 18,4.14 14,3.23V5.29C16.89,6.15 19,8.83 19,12M16.5,12C16.5,10.23 15.5,8.71 14,7.97V10.18L16.45,12.63C16.5,12.43 16.5,12.21 16.5,12Z";
 
 /** The visual editor for one timeline. */
 @customElement("timeline-editor")
@@ -355,11 +363,11 @@ export class TimelineEditor extends LitElement {
     this._flash(`Pasted ${added.length} cue${added.length === 1 ? "" : "s"}`);
   }
 
-  private _addMarker() {
+  private _addMarker(atMs?: number) {
     this._change((t) => {
       t.markers ??= [];
       const id = newId("marker", allIds(t));
-      const at = clamp(snapMs(this._positionMs(), this._snap), 0, t.duration_ms - GRID_MS);
+      const at = clamp(snapMs(atMs ?? this._positionMs(), this._snap), 0, t.duration_ms - GRID_MS);
       t.markers.push({ id, name: `Marker ${t.markers.length + 1}`, at_ms: at });
       this._sel = { kind: "marker", id };
     });
@@ -460,6 +468,14 @@ export class TimelineEditor extends LitElement {
           this._multi.map((r) => [r.id, this._laneOf(t, r.laneId).cues.find((c) => c.id === r.id)!.start_ms]),
         );
       }
+      if (drag.mode === "move") {
+        const refs = drag.group ? this._multi : [{ laneId: drag.laneId!, id: drag.id }];
+        drag.origLanes = Object.fromEntries(refs.map((r) => [r.id, r.laneId]));
+        drag.laneRows = [...(this.shadowRoot?.querySelectorAll<HTMLElement>(".lane[data-lane]") ?? [])].map((el) => {
+          const r = el.getBoundingClientRect();
+          return { id: el.dataset.lane!, top: r.top, bottom: r.bottom };
+        });
+      }
     } else {
       this._multi = [];
       if (drag.kind === "gate") this._sel = { kind: "gate", id: drag.id };
@@ -473,7 +489,7 @@ export class TimelineEditor extends LitElement {
     const d = this._drag;
     if (!d || !this._tl) return;
     const deltaMs = ((e.clientX - d.startX) / this._pps) * 1000;
-    if (!d.moved && Math.abs(e.clientX - d.startX) < 3) return;
+    if (!d.moved && Math.abs(e.clientX - d.startX) < 3 && !this._laneShift(d, e.clientY)) return;
     if (!d.moved) {
       this._undo.push(JSON.stringify(this._tl));
       this._redo = [];
@@ -497,6 +513,7 @@ export class TimelineEditor extends LitElement {
         else loop.end_ms = Math.max(v, (loop.start_ms ?? 0) + GRID_MS);
         return;
       }
+      if (d.kind === "cue" && d.mode === "move") this._moveToLanes(t, d, this._laneShift(d, e.clientY));
       if (d.group) {
         // Move the whole selection by the same amount, as far as the first/last cue allows.
         const refs = this._multi;
@@ -516,6 +533,41 @@ export class TimelineEditor extends LitElement {
         c.start_ms = clamp(snapMs(d.orig + deltaMs, this._snap), 0, dur - (c.duration_ms ?? GRID_MS));
       }
     }, false);
+  }
+
+  /** How many lanes up (-) or down (+) the pointer is from where the drag started. */
+  private _laneShift(d: Drag, clientY: number): number {
+    if (d.kind !== "cue" || d.mode !== "move" || !d.laneRows?.length || !d.origLanes) return 0;
+    const rows = d.laneRows;
+    let over = rows.findIndex((r) => clientY >= r.top && clientY < r.bottom);
+    if (over < 0) over = clientY < rows[0].top ? 0 : rows.length - 1;
+    const start = rows.findIndex((r) => r.id === d.origLanes![d.id]);
+    return start < 0 ? 0 : over - start;
+  }
+
+  /** Put the dragged cue(s) on the lane(s) `shift` rows away from where they started. */
+  private _moveToLanes(t: Timeline, d: Drag, shift: number) {
+    const order = t.lanes.map((l) => l.id);
+    const orig = d.origLanes!;
+    const ids = Object.keys(orig);
+    // Keep a group together: limit the shift so every cue stays on a lane.
+    for (const id of ids) {
+      const i = order.indexOf(orig[id]);
+      shift = clamp(shift, -i, order.length - 1 - i);
+    }
+    for (const id of ids) {
+      const target = order[order.indexOf(orig[id]) + shift];
+      const from = t.lanes.find((l) => l.cues.some((c) => c.id === id));
+      if (!from || from.id === target) continue;
+      const cue = from.cues.find((c) => c.id === id)!;
+      from.cues = from.cues.filter((c) => c.id !== id);
+      this._laneOf(t, target).cues.push(cue);
+    }
+    // Keep the selection pointing at the cues' new lanes.
+    const laneOf = (id: string) => t.lanes.find((l) => l.cues.some((c) => c.id === id))!.id;
+    if (d.laneId) d.laneId = laneOf(d.id);
+    if (this._sel?.kind === "cue") this._sel = { kind: "cue", id: this._sel.id, laneId: laneOf(this._sel.id) };
+    if (this._multi.length) this._multi = this._multi.map((r) => ({ id: r.id, laneId: laneOf(r.id) }));
   }
 
   private _suppressClick = false;
@@ -625,7 +677,7 @@ export class TimelineEditor extends LitElement {
         </label>
         <button @click=${this._addLane}>+ Lane</button>
         <button @click=${this._addGate}>+ Gate</button>
-        <button @click=${this._addMarker}>+ Marker</button>
+        <button @click=${() => this._addMarker()}>+ Marker</button>
       </div>
 
       ${this._error ? html`<p class="error" role="alert">${this._error} <button class="link" @click=${() => (this._error = "")}>Dismiss</button></p>` : nothing}
@@ -672,35 +724,49 @@ export class TimelineEditor extends LitElement {
             ${this._renderLoopBand(t)}
           </div>
         </div>
-        ${(t.markers ?? []).length
-          ? html`<div class="marker-row">
+        ${html`<div class="marker-row">
               <div class="label-col marker-label">Markers</div>
-              <div class="markers" style="width:${width}px">
+              <div class="markers" style="width:${width}px" title="Double-click to add a marker here"
+                @dblclick=${(ev: MouseEvent) => {
+                  const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+                  this._addMarker(((ev.clientX - rect.left) / this._pps) * 1000);
+                }}>
                 ${t.markers.map((m) => {
                   const sel = this._sel?.kind === "marker" && this._sel.id === m.id;
                   return html`<div class="marker ${sel ? "selected" : ""}" role="button" tabindex="0"
                     aria-label="Marker ${m.name} at ${fmt(m.at_ms)}" style="left:${this._x(m.at_ms)}px"
                     @pointerdown=${(ev: PointerEvent) => this._down(ev, { kind: "marker", id: m.id, mode: "move", orig: m.at_ms })}
-                    @dblclick=${() => this._seek(m.at_ms)}
+                    @dblclick=${(ev: MouseEvent) => {
+                      ev.stopPropagation();
+                      void this._seek(m.at_ms);
+                    }}
                     @keydown=${(ev: KeyboardEvent) => ev.key === "Enter" && (this._sel = { kind: "marker", id: m.id })}
                     title="Drag to move, double-click to jump here">${m.name}</div>`;
                 })}
+                ${(t.markers ?? []).length ? nothing : html`<span class="hint marker-hint">Double-click to add a marker</span>`}
               </div>
-            </div>`
-          : nothing}
+            </div>`}
 
         ${t.lanes.map((lane, i) => {
           const color = LANE_COLORS[i % LANE_COLORS.length];
           const laneSel = this._sel?.kind === "lane" && this._sel.id === lane.id;
           return html`
             <div class="lane-row ${lane.muted ? "muted" : ""}">
-              <button class="label-col lane-label ${laneSel ? "selected" : ""}" @click=${() => (this._sel = { kind: "lane", id: lane.id })}>
-                <span class="swatch" style="background:${color}"></span>
-                <span class="lane-name">${lane.name}</span>
-                ${lane.muted ? html`<span class="tag">muted</span>` : nothing}
-                ${lane.offset_ms ? html`<span class="tag">${lane.offset_ms > 0 ? "+" : ""}${lane.offset_ms} ms</span>` : nothing}
-              </button>
-              <div class="lane" style="width:${width}px" @dblclick=${(ev: MouseEvent) => this._laneDblClick(ev, lane.id)}
+              <div class="label-col lane-label ${laneSel ? "selected" : ""}">
+                <button class="lane-select" @click=${() => (this._sel = { kind: "lane", id: lane.id })}
+                  aria-label="Lane ${lane.name}">
+                  <span class="swatch" style="background:${color}"></span>
+                  <span class="lane-name">${lane.name}</span>
+                  ${lane.offset_ms ? html`<span class="tag">${lane.offset_ms > 0 ? "+" : ""}${lane.offset_ms} ms</span>` : nothing}
+                </button>
+                <button class="mute ${lane.muted ? "on" : ""}" aria-pressed=${lane.muted ? "true" : "false"}
+                  aria-label=${lane.muted ? `Unmute ${lane.name}` : `Mute ${lane.name}`}
+                  title=${lane.muted ? "Muted: its cues don't run. Click to unmute." : "Mute this lane"}
+                  @click=${() => this._change((x) => (this._laneOf(x, lane.id).muted = !lane.muted))}>
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d=${lane.muted ? VOLUME_OFF : VOLUME_ON}/></svg>
+                </button>
+              </div>
+              <div class="lane" data-lane=${lane.id} style="width:${width}px" @dblclick=${(ev: MouseEvent) => this._laneDblClick(ev, lane.id)}
                 title="Double-click to add a cue here">
                 ${lane.cues.map((c) => {
                   const sel = (this._sel?.kind === "cue" && this._sel.id === c.id) || this._multi.some((r) => r.id === c.id);
@@ -1075,10 +1141,18 @@ export class TimelineEditor extends LitElement {
       border-left: 1px solid var(--divider-color); height: 18px; font-family: ui-monospace, monospace;
     }
     .lane-row { height: 56px; border-bottom: 1px solid var(--divider-color); }
-    .lane-label {
-      display: flex; align-items: center; gap: 8px; padding: 0 12px; text-align: left; border-radius: 0; border-width: 0 1px 0 0;
-      min-height: 0; height: 100%; font-weight: 500;
+    .lane-label { display: flex; align-items: center; height: 100%; }
+    .lane-select {
+      flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; text-align: left;
+      border: 0; border-radius: 0; min-height: 0; height: 100%; font-weight: 500;
     }
+    .mute {
+      flex: none; width: 36px; min-height: 36px; padding: 0; margin-right: 4px; border: 0; border-radius: 8px;
+      display: grid; place-items: center; color: var(--secondary-text-color); opacity: 0.55;
+    }
+    .mute:hover { opacity: 1; }
+    .mute.on { opacity: 1; color: var(--error-color); background: color-mix(in srgb, var(--error-color) 12%, transparent); }
+    .marker-hint { position: absolute; left: 10px; top: 6px; margin: 0; font-size: 12px; }
     .lane-label.selected { box-shadow: inset 3px 0 0 var(--primary-color); }
     .lane-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
     .swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }

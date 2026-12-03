@@ -25,7 +25,7 @@ Lanes group cues; the show plays all lanes at the same time.
 4. Add a second cue in the Lights lane at about 0:24, named **Red alarm**. Tick **Has a length**, set it to 6 seconds, and give it an **End action** that sets the light back to blue. The cue now shows as a block you can stretch by dragging its right edge.
 5. In the Doors lane, add **Open drawer** at about 0:22 with whatever opens your drawer (a lock, a switch, a script).
 
-Drag cues left and right to move them; they snap to the grid chosen under **Snap** (0.1, 0.5 or 1 s). **Undo** (Ctrl+Z) undoes any change.
+Drag cues left and right to move them, or up and down to another lane; they snap to the grid chosen under **Snap** (0.1, 0.5 or 1 s). **Undo** (Ctrl+Z) undoes any change.
 
 ## 4. Add a gate
 
@@ -58,7 +58,7 @@ Alternatively choose *Restore everything to how it was before play*: Timelines r
 
 ## 8. Markers, seeking and loops
 
-- **+ Marker** puts a named marker at the playhead, for example **Act 2**. Double-click it (or use **Go to marker**) to jump there; automations can do the same with `timelines.seek` and `marker: Act 2`.
+- **Double-click the Markers row** (or press **+ Marker**) to add a marker there, for example **Act 2**. Double-click it (or use **Go to marker**) to jump there; automations can do the same with `timelines.seek` and `marker: Act 2`.
 - **Click the ruler** to move the playhead. **On seek** in the toolbar decides what happens to the cues you skip: *Chase* gives each lane the state it would have at that point (lights the right colour, doors locked or open); *Fire nothing* just moves the playhead.
 - **Loop only a region**: in Timeline settings, tick *Loop* and *Loop only a region*, then drag the region's edges on the ruler. The show plays up to the region, repeats it, and continues to the end once the loop count is done.
 - **Game clock cues** (Timeline settings → Game clock → + Cue) fire at a game time, for example a warning sound at "10:00 left", regardless of where the playhead is.
@@ -69,6 +69,6 @@ Alternatively choose *Restore everything to how it was before play*: Timelines r
 
 - **Loop**: tick *Loop* in Timeline settings to repeat the show a number of times or forever (handy for ambience and light shows).
 - **If Home Assistant restarts mid-show**: choose per timeline whether the show stays paused (the game master presses Resume), resumes by itself, or stays stopped.
-- **Mute a lane** to try the show without, say, the sound.
+- **Mute a lane** with the speaker button next to its name to try the show without, say, the sound (save to keep it).
 - **Automations**: every timeline is a `media_player` entity and fires events for cues, gates, loops and the game clock. See the [README](../README.md#using-a-timeline-in-automations).
 - **YAML**: the **YAML** button on the Timelines page shows the whole timeline as text, handy for copying a show between systems.

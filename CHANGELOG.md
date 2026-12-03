@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-beta.6
+
+- **Drag cues to another lane**: drag up or down; a multi-selection moves together and stays on existing lanes. Undo puts them back.
+- **Double-click the Markers row** to add a marker at that spot (the row is now always shown).
+- **Mute button** on every lane, right of its name.
+
 ## 0.2.0-beta.5
 
 - The **Reset room** button is now called **Reset** (editor, Timelines page, dashboard card); the setting is **On Reset**.
