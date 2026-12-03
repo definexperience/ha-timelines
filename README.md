@@ -14,7 +14,7 @@ Build small shows inside Home Assistant. Place actions on a visual timeline, let
 - **Game clock**: a countdown that keeps running while gates wait, with its own cues ("10 minutes left").
 - **Delay offset per lane**, to line up slow devices (Zigbee) with fast ones.
 - **Timelines can play other timelines**; a timeline can never end up playing itself.
-- **Reset room**: run a list of reset actions, or put everything back the way it was before the show.
+- **Reset**: run a list of reset actions, or put everything back the way it was before the show.
 - **Each timeline is a `media_player` entity**, so automations, scripts, voice and media cards can play, pause and stop it.
 - **Dashboard card** for the game master: progress, current cue, the gate it is waiting at with a big Go button, and the game time left.
 - **Survives restarts**: a show running when Home Assistant restarts stays paused, resumes, or stops, as you choose per timeline.
@@ -66,7 +66,7 @@ Each timeline is `media_player.timeline_<id>`.
 | --- | --- |
 | Play / pause / stop | `media_player.media_play`, `media_pause`, `media_stop`. A second Play while playing is ignored. |
 | Pass a gate by hand | `timelines.release_gate`, or Play while the timeline waits at a gate |
-| Make the room ready | `timelines.reset` (runs the reset actions, or restores the pre-show state) |
+| Reset | `timelines.reset` (runs the reset actions, or restores the pre-show state) |
 | Loop | `timelines.set_loop` or `media_player.repeat_set` |
 | Jump | `timelines.seek` with `position` (seconds) or `marker` (name), and `chase: true/false`; or `media_player.media_seek` |
 

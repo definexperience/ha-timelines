@@ -597,7 +597,7 @@ export class TimelineEditor extends LitElement {
           ${tstate === "playing" ? "Pause" : tstate === "paused" ? "Resume" : "Play"}
         </button>
         <button @click=${() => this._call("media_player", "media_stop")}>Stop</button>
-        <button @click=${() => this._call("timelines", "reset")}>Reset room</button>
+        <button @click=${() => this._call("timelines", "reset")}>Reset</button>
         ${waiting ? html`<button class="go" @click=${() => this._call("timelines", "release_gate")}>Go</button>` : nothing}
         <span class="mono pos">${fmt(this._positionMs())} / ${fmt(t.duration_ms, false)}</span>
         ${waiting
@@ -971,7 +971,7 @@ export class TimelineEditor extends LitElement {
           <option value="resume" ?selected=${s.on_restart === "resume"}>Resume where it was</option>
           <option value="stopped" ?selected=${s.on_restart === "stopped"}>Stay stopped</option>
         </select></label>
-      <label class="field">Reset room
+      <label class="field">On Reset
         <select @change=${(ev: Event) => this._change((x) => (x.settings.reset.mode = (ev.target as HTMLSelectElement).value as "lane" | "restore"))}>
           <option value="lane" ?selected=${s.reset.mode === "lane"}>Run the reset actions below</option>
           <option value="restore" ?selected=${s.reset.mode === "restore"}>Restore everything to how it was before play</option>

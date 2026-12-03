@@ -49,7 +49,7 @@ export class TimelinesCard extends LitElement {
           name: "Name (optional)",
           show_game_clock: "Show game clock",
           show_stop: "Show Stop",
-          show_reset: "Show Reset room",
+          show_reset: "Show Reset",
         })[s.name] ?? s.name,
     };
   }
@@ -175,7 +175,7 @@ export class TimelinesCard extends LitElement {
               ? html`<button @click=${() => this._call("media_player", "media_stop", tstate !== "idle" ? `Stop “${name}”?` : undefined)}>Stop</button>`
               : nothing}
             ${this._config.show_reset
-              ? html`<button @click=${() => this._call("timelines", "reset", `Reset the room for “${name}”? This stops the show.`)}>Reset room</button>`
+              ? html`<button @click=${() => this._call("timelines", "reset", `Reset “${name}”? This stops the show and runs its reset.`)}>Reset</button>`
               : nothing}
           </div>
         </div>

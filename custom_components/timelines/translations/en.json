@@ -13,7 +13,7 @@
   "services": {
     "reset": {
       "name": "Reset",
-      "description": "Stops the timeline and makes the room ready: runs the Reset lane or restores the pre-show state."
+      "description": "Stops the timeline and resets it: runs its reset actions or restores the pre-show state."
     },
     "release_gate": {
       "name": "Release gate",

@@ -1,12 +1,12 @@
 import { i as h, n as f, r as g, a as v, g as b, A as n, c as m, t as _, b as o, d as w, e as x } from "./chunks/model-D1uK9CSs.js";
-var y = Object.defineProperty, $ = Object.getOwnPropertyDescriptor, d = (t, e, i, r) => {
-  for (var a = r > 1 ? void 0 : r ? $(e, i) : e, c = t.length - 1, s; c >= 0; c--)
-    (s = t[c]) && (a = (r ? s(e, i, a) : s(a)) || a);
-  return r && a && y(e, i, a), a;
+var y = Object.defineProperty, $ = Object.getOwnPropertyDescriptor, d = (t, e, i, a) => {
+  for (var r = a > 1 ? void 0 : a ? $(e, i) : e, c = t.length - 1, s; c >= 0; c--)
+    (s = t[c]) && (r = (a ? s(e, i, r) : s(r)) || r);
+  return a && r && y(e, i, r), r;
 };
 const u = (t) => {
-  const e = Math.max(0, Math.round(t)), i = Math.floor(e / 3600), r = Math.floor(e % 3600 / 60), a = String(e % 60).padStart(2, "0");
-  return i ? `${i}:${String(r).padStart(2, "0")}:${a}` : `${r}:${a}`;
+  const e = Math.max(0, Math.round(t)), i = Math.floor(e / 3600), a = Math.floor(e % 3600 / 60), r = String(e % 60).padStart(2, "0");
+  return i ? `${i}:${String(a).padStart(2, "0")}:${r}` : `${a}:${r}`;
 };
 let l = class extends v {
   constructor() {
@@ -32,7 +32,7 @@ let l = class extends v {
         name: "Name (optional)",
         show_game_clock: "Show game clock",
         show_stop: "Show Stop",
-        show_reset: "Show Reset room"
+        show_reset: "Show Reset"
       })[t.name] ?? t.name
     };
   }
@@ -69,18 +69,18 @@ let l = class extends v {
   _timeout(t) {
     const e = b(t), i = Number(t.attributes.gate_timeout ?? 0);
     if (e == null || !i) return n;
-    const r = Math.max(0, Math.min(100, e / i * 100));
+    const a = Math.max(0, Math.min(100, e / i * 100));
     return o`<div class="timeout" aria-label="Gate times out in ${m(e)}">
       <span class="timeout-text"><b>${m(e)}</b> then ${_(t.attributes)}</span>
-      <div class="timeout-bar"><div style="width:${r}%"></div></div>
+      <div class="timeout-bar"><div style="width:${a}%"></div></div>
     </div>`;
   }
   async _call(t, e, i) {
     if (!(!this.hass || !this._config) && !(i && !confirm(i)))
       try {
         await this.hass.callService(t, e, { entity_id: this._config.entity }), this._error = "";
-      } catch (r) {
-        this._error = r.message ?? String(r);
+      } catch (a) {
+        this._error = a.message ?? String(a);
       }
   }
   render() {
@@ -88,7 +88,7 @@ let l = class extends v {
     const t = this._entity;
     if (!t)
       return o`<ha-card><div class="pad warn">Timeline not found: ${this._config.entity}</div></ha-card>`;
-    const e = t.attributes.timeline_state ?? t.state, i = !!t.attributes.waiting, r = this._position(t), a = Number(t.attributes.media_duration ?? 0), c = a ? Math.min(100, r / a * 100) : 0, s = this._config.show_game_clock ? w(t) : null, p = this._config.name || String(t.attributes.friendly_name ?? "").replace(/^Timeline /, "");
+    const e = t.attributes.timeline_state ?? t.state, i = !!t.attributes.waiting, a = this._position(t), r = Number(t.attributes.media_duration ?? 0), c = r ? Math.min(100, a / r * 100) : 0, s = this._config.show_game_clock ? w(t) : null, p = this._config.name || String(t.attributes.friendly_name ?? "").replace(/^Timeline /, "");
     return o`
       <ha-card>
         <div class="pad">
@@ -113,7 +113,7 @@ let l = class extends v {
               </div>` : o`<div class="now">${t.attributes.current_cue && e !== "idle" ? o`Now: <b>${t.attributes.current_cue}</b>` : o`&nbsp;`}</div>`}
 
           <div class="progress" aria-hidden="true"><div style="width:${c}%"></div></div>
-          <div class="times"><span>${u(r)}</span><span>${u(a)}</span></div>
+          <div class="times"><span>${u(a)}</span><span>${u(r)}</span></div>
 
           ${t.attributes.last_error ? o`<div class="warn">${t.attributes.last_error}</div>` : n}
           ${this._error ? o`<div class="warn">${this._error}</div>` : n}
@@ -123,7 +123,7 @@ let l = class extends v {
               ${e === "playing" ? "Pause" : e === "paused" ? "Resume" : "Play"}
             </button>
             ${this._config.show_stop ? o`<button @click=${() => this._call("media_player", "media_stop", e !== "idle" ? `Stop “${p}”?` : void 0)}>Stop</button>` : n}
-            ${this._config.show_reset ? o`<button @click=${() => this._call("timelines", "reset", `Reset the room for “${p}”? This stops the show.`)}>Reset room</button>` : n}
+            ${this._config.show_reset ? o`<button @click=${() => this._call("timelines", "reset", `Reset “${p}”? This stops the show and runs its reset.`)}>Reset</button>` : n}
           </div>
         </div>
       </ha-card>

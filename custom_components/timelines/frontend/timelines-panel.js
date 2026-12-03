@@ -2260,7 +2260,7 @@ let j = class extends Ei {
           ${o === "playing" ? "Pause" : o === "paused" ? "Resume" : "Play"}
         </button>
         <button @click=${() => this._call("media_player", "media_stop")}>Stop</button>
-        <button @click=${() => this._call("timelines", "reset")}>Reset room</button>
+        <button @click=${() => this._call("timelines", "reset")}>Reset</button>
         ${u ? A`<button class="go" @click=${() => this._call("timelines", "release_gate")}>Go</button>` : R}
         <span class="mono pos">${J(this._positionMs())} / ${J(t.duration_ms, !1)}</span>
         ${u ? A`<span class="chip waiting">Waiting: ${n?.attributes.waiting_for}${Ie(n) != null ? A` · ${Ge(Ie(n))} then ${lt(n.attributes)}` : R}</span>` : R}
@@ -2565,7 +2565,7 @@ let j = class extends Ei {
           <option value="resume" ?selected=${n.on_restart === "resume"}>Resume where it was</option>
           <option value="stopped" ?selected=${n.on_restart === "stopped"}>Stay stopped</option>
         </select></label>
-      <label class="field">Reset room
+      <label class="field">On Reset
         <select @change=${(o) => this._change((u) => u.settings.reset.mode = o.target.value)}>
           <option value="lane" ?selected=${n.reset.mode === "lane"}>Run the reset actions below</option>
           <option value="restore" ?selected=${n.reset.mode === "restore"}>Restore everything to how it was before play</option>
@@ -2974,7 +2974,7 @@ let H = class extends Ei {
             ${u ? "Pause" : o === "paused" ? "Resume" : "Play"}
           </button>
           <button class="secondary" @click=${() => this._service("media_player", "media_stop", t)}>Stop</button>
-          <button class="secondary" @click=${() => this._service("timelines", "reset", t)}>Reset room</button>
+          <button class="secondary" @click=${() => this._service("timelines", "reset", t)}>Reset</button>
           ${r ? A`<button class="go" @click=${() => this._service("timelines", "release_gate", t)}>Go</button>` : R}
           <span class="grow"></span>
           <button @click=${() => this._navigate(`/edit/${encodeURIComponent(t.id)}`)}>Edit</button>

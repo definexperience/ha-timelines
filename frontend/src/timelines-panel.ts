@@ -299,7 +299,7 @@ export class TimelinesPanel extends LitElement {
             ${playing ? "Pause" : st === "paused" ? "Resume" : "Play"}
           </button>
           <button class="secondary" @click=${() => this._service("media_player", "media_stop", t)}>Stop</button>
-          <button class="secondary" @click=${() => this._service("timelines", "reset", t)}>Reset room</button>
+          <button class="secondary" @click=${() => this._service("timelines", "reset", t)}>Reset</button>
           ${waiting
             ? html`<button class="go" @click=${() => this._service("timelines", "release_gate", t)}>Go</button>`
             : nothing}

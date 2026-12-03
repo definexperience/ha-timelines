@@ -46,15 +46,15 @@ Open **Run log** on the Timelines page to see every cue with how many millisecon
 
 ## 6. Reset for the next group
 
-1. In **Timeline settings**, under **Reset room**, choose *Run the reset actions below* and add actions that put the room back: lights to work mode, drawer locked, the keypad helper off.
-2. **Reset room** (in the editor, on the Timelines page, or on the card) stops the show and runs those actions.
+1. In **Timeline settings**, under **On Reset**, choose *Run the reset actions below* and add actions that put the room back: lights to work mode, drawer locked, the keypad helper off.
+2. **Reset** (in the editor, on the Timelines page, or on the card) stops the show and runs those actions.
 
 Alternatively choose *Restore everything to how it was before play*: Timelines remembers the state of every entity the show touches when you press Play, and puts it back.
 
 ## 7. Game clock and the dashboard card
 
 1. In **Timeline settings**, tick **Game clock** and set the game time, for example 60 minutes. It counts down while the show plays, also while a gate waits, and fires the `timelines_game_clock_expired` event at zero.
-2. On a dashboard, add the **Timeline** card and pick your timeline. The game master gets the progress, the gate the show waits at with a big **Go** button, the time left, and Play / Pause, Stop and Reset room.
+2. On a dashboard, add the **Timeline** card and pick your timeline. The game master gets the progress, the gate the show waits at with a big **Go** button, the time left, and Play / Pause, Stop and Reset.
 
 ## 8. Markers, seeking and loops
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.5
+
+- The **Reset room** button is now called **Reset** (editor, Timelines page, dashboard card); the setting is **On Reset**.
+
 ## 0.2.0-beta.4
 
 - **Fix: chase re-ran cues the playhead had already passed.** Chase now compares where the playhead was with where it goes. Forward: per lane, only the last change in the skipped stretch runs. Back: only lanes that changed in between go back to their state at the new position. A stopped show remembers where it stopped; after Reset room, chase starts from scratch. The same applies to a gate timeout that jumps to a marker.

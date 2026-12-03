@@ -388,11 +388,11 @@ class TimelinePlayer:
             if self._reset_script is not None:
                 try:
                     await self._reset_script.async_run({"timeline": self.timeline_id}, context)
-                    self._log("info", "Reset lane ran", at_ms=0)
+                    self._log("info", "Reset actions ran", at_ms=0)
                 except Exception as err:  # noqa: BLE001 - report, never crash the player
-                    self._log("error", f"Reset lane failed: {err}", at_ms=0)
+                    self._log("error", f"Reset actions failed: {err}", at_ms=0)
             else:
-                self._log("info", "Reset: the Reset lane is empty", at_ms=0)
+                self._log("info", "Reset: no reset actions set", at_ms=0)
         self._fire_event(EVENT_RESET, mode=mode)
         self._notify()
 
