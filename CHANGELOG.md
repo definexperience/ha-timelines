@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.4
+
+- **Fix: chase re-ran cues the playhead had already passed.** Chase now compares where the playhead was with where it goes. Forward: per lane, only the last change in the skipped stretch runs. Back: only lanes that changed in between go back to their state at the new position. A stopped show remembers where it stopped; after Reset room, chase starts from scratch. The same applies to a gate timeout that jumps to a marker.
+
 ## 0.2.0-beta.3
 
 - **Gate timeout countdown**: while a gate with a timeout waits, the dashboard card, the Timelines page and the editor show the time left and what happens then ("0:44 then jumps to Act 2"); the card has a small bar that runs down. In the editor, a gate tag shows its timeout (also when not playing).

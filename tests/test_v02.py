@@ -246,3 +246,57 @@ async def test_gate_timeout_countdown_survives_pause(hass: HomeAssistant, setup_
     await _wait_for(lambda: released)
     assert released[0].data["how"] == "timeout_jump"
     await _call(hass, "media_player", "media_stop")
+
+
+async def _paused_at(hass: HomeAssistant, position_s: float) -> None:
+    await _call(hass, DOMAIN, "seek", position=position_s, chase=False)
+    await hass.async_block_till_done()
+
+
+async def test_chase_forward_only_runs_what_was_skipped(hass: HomeAssistant, setup_integration) -> None:
+    """The reported bug: cues the playhead already passed must not run again."""
+    cues = async_capture_events(hass, "test_cue")
+    await _make(hass, duration_ms=1000, lanes=LANES)
+    # Play the first 0.15 s for real: blue (0) and lock (0.1) run.
+    await _call(hass, "media_player", "media_play")
+    await _wait_for(lambda: "lock" in _names(cues))
+    await _call(hass, "media_player", "media_pause")
+    cues.clear()
+    await _call(hass, DOMAIN, "seek", position=0.5, chase=True)
+    await hass.async_block_till_done()
+    # Lights skipped the alarm (0.2-0.3): its end state. Doors skipped nothing: no cue.
+    assert _names(cues) == ["alarm_end"]
+
+
+async def test_chase_back_only_resets_lanes_that_changed(hass: HomeAssistant, setup_integration) -> None:
+    cues = async_capture_events(hass, "test_cue")
+    await _make(hass, duration_ms=1000, lanes=LANES)
+    await _paused_at(hass, 0.8)  # doors unlocked at 0.7, alarm over
+    cues.clear()
+    await _call(hass, DOMAIN, "seek", position=0.25, chase=True)
+    await hass.async_block_till_done()
+    # Lights: at 0.25 the alarm is on. Doors: changed (unlock at 0.7), at 0.25 it is locked.
+    assert sorted(_names(cues)) == ["alarm", "lock"]
+
+    cues.clear()
+    await _call(hass, DOMAIN, "seek", position=0.15, chase=True)
+    await hass.async_block_till_done()
+    # Lights changed (alarm at 0.2): back to blue. Doors: nothing between 0.15 and 0.25.
+    assert _names(cues) == ["blue"]
+
+
+async def test_chase_after_stop_and_after_reset(hass: HomeAssistant, setup_integration) -> None:
+    cues = async_capture_events(hass, "test_cue")
+    await _make(hass, duration_ms=1000, lanes=LANES)
+    await _paused_at(hass, 0.5)
+    await _call(hass, "media_player", "media_stop")  # devices stay as they are at 0.5
+    cues.clear()
+    await _call(hass, DOMAIN, "seek", position=0.8, chase=True)
+    await hass.async_block_till_done()
+    assert _names(cues) == ["unlock"]  # only what lies between 0.5 and 0.8
+
+    await _call(hass, DOMAIN, "reset")  # room back to the start: chase from scratch
+    cues.clear()
+    await _call(hass, DOMAIN, "seek", position=0.5, chase=True)
+    await hass.async_block_till_done()
+    assert sorted(_names(cues)) == ["alarm_end", "lock"]

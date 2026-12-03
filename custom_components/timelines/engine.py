@@ -102,6 +102,9 @@ class TimelinePlayer:
         self._index = 0
         self._t0 = 0.0  # loop time at which position 0 would have been
         self._paused_pos_ms = 0
+        # The timeline position the room reflects while the show is stopped
+        # (where it stopped or finished). None: fresh, nothing applied yet.
+        self._room_pos_ms: int | None = None
         self._runner: asyncio.Task[None] | None = None
         self._release = asyncio.Event()
         self._release_how = ""
@@ -352,6 +355,8 @@ class TimelinePlayer:
     async def async_stop(self, *, reason: str = "Stopped") -> None:
         """Stop. Devices stay as they are until a reset."""
         was_running = self.state != STATE_IDLE
+        if was_running:
+            self._room_pos_ms = self.position_ms  # devices stay as they are at this point
         await self._cancel_runner()
         self._pause_game_clock()
         self.state = STATE_IDLE
@@ -369,6 +374,7 @@ class TimelinePlayer:
         await self.async_stop()
         self._game_left_ms = None
         self.current_cue = None
+        self._room_pos_ms = None  # the room is back to its starting state
         mode = self.timeline["settings"]["reset"]["mode"]
         context = Context()
         if mode == "restore":
@@ -423,6 +429,8 @@ class TimelinePlayer:
         """
         if chase is None:
             chase = self.timeline["settings"].get("seek_chase", True)
+        # Where the room is now: the playhead, or where a stopped show left it.
+        from_ms = self.position_ms if self.state != STATE_IDLE else self._room_pos_ms
         if self.state == STATE_IDLE:
             await self.async_compile()
             self.last_error = None
@@ -443,7 +451,7 @@ class TimelinePlayer:
         before = [e for e in self._events[: self._index] if e.kind == "cue_start"]
         self.current_cue = before[-1].item["name"] if before else None
         if chase:
-            self._chase(position)
+            self._chase(from_ms, position)
         self._paused_pos_ms = position
         self._log("seek", f"Seek to {position / 1000:.1f} s" + (" (chase)" if chase else ""), at_ms=position)
         self._fire_event(EVENT_SEEK, position_ms=position, chase=chase)
@@ -451,22 +459,33 @@ class TimelinePlayer:
             self._start_runner(position)
         self._notify()
 
-    def _chase(self, position_ms: int) -> None:
-        """For each lane, run the cue that would be active at position_ms (or its end action)."""
-        last: dict[str, _Event] = {}
-        for event in self._events:
-            if event.kind == "cue_start" and event.at_ms < position_ms and event.lane is not None:
-                last[event.lane] = event
-        for event in last.values():
-            cue = event.item
-            start_script, end_script = self._cue_scripts.get(cue["id"], (None, None))
-            ended = "duration_ms" in cue and event.at_ms + cue["duration_ms"] <= position_ms
-            script = end_script if ended and end_script is not None else start_script
-            if script is not None:
-                self.hass.async_create_background_task(
-                    self._async_run_script(_Event(event.at_ms, event.order, event.kind, cue, script)),
-                    f"timelines chase {cue['id']}",
-                )
+    def _chase(self, from_ms: int | None, to_ms: int) -> None:
+        """Bring each lane to the state it would have at to_ms, given it is at from_ms now.
+
+        Only lanes with something to catch up run a cue:
+        - forward: per lane, the last change in the skipped stretch (from_ms, to_ms);
+        - back: per lane that changed in [to_ms, from_ms], the last change before to_ms.
+        A change is a cue start with an action, or a cue end with an end action.
+        from_ms None means nothing has been applied yet (fresh start or after a reset).
+        """
+        changes = [
+            e for e in self._events if e.lane is not None and e.script is not None and e.kind != "gate"
+        ]
+        target: dict[str, _Event] = {}
+        if from_ms is None or to_ms > from_ms:
+            low = -1 if from_ms is None else from_ms
+            for event in changes:
+                if low < event.at_ms < to_ms:
+                    target[event.lane] = event  # events are sorted: the last one wins
+        elif to_ms < from_ms:
+            changed = {e.lane for e in changes if to_ms <= e.at_ms <= from_ms}
+            for event in changes:
+                if event.lane in changed and event.at_ms < to_ms:
+                    target[event.lane] = event
+        for event in target.values():
+            self.hass.async_create_background_task(
+                self._async_run_script(event), f"timelines chase {event.item['id']}"
+            )
 
     # ------------------------------------------------------- HA restarts
 
@@ -708,7 +727,7 @@ class TimelinePlayer:
         before = [e for e in self._events[: self._index] if e.kind == "cue_start"]
         self.current_cue = before[-1].item["name"] if before else None
         if self.timeline["settings"].get("seek_chase", True):
-            self._chase(position)
+            self._chase(gate["at_ms"], position)
         self._paused_pos_ms = position
         self._t0 = self.hass.loop.time() - position / 1000
         self._fire_event(EVENT_SEEK, position_ms=position, marker=marker["name"], reason="gate_timeout")
@@ -743,6 +762,7 @@ class TimelinePlayer:
         self._runner = None
         self._pause_game_clock()
         self.state = STATE_IDLE
+        self._room_pos_ms = self.duration_ms
         self._paused_pos_ms = 0
         self._index = 0
         self._log("info", "Show finished", at_ms=self.duration_ms)

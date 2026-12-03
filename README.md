@@ -74,7 +74,7 @@ While a gate waits, the entity shows **paused** so media cards stop their progre
 
 **Attributes:** `timeline_state` (playing / paused / idle), `waiting`, `waiting_for`, `current_cue`, `loop_iteration`, `game_clock_remaining` (seconds), `markers`, `last_error`, and while a gate with a timeout waits: `gate_timeout` and `gate_timeout_remaining` (seconds), `gate_on_timeout` (continue / stop / jump) and `gate_timeout_marker`.
 
-**Seek on a stopped timeline** makes it paused at that point, so Play continues from there. **Chase** runs, per lane, the cue that would be active at the new position (or the end action of the last finished one); with chase off, skipped cues don't run.
+**Seek on a stopped timeline** makes it paused at that point, so Play continues from there. **Chase** brings each lane to the state it would have at the new position, looking at where the playhead came from: jumping forward, a lane runs only the last cue (or end action) in the stretch it skipped; jumping back, only lanes that changed in between go back to the cue that was active at the new position. Lanes with nothing to catch up do nothing. With chase off, skipped cues don't run.
 
 **Playing another timeline:** a cue can call `media_player.media_play` (or any Timelines service) on another timeline's entity. Saving is refused when that would make a timeline play itself, directly or through others.
 
